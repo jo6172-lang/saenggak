@@ -249,7 +249,12 @@ svg.addEventListener('pointermove', e => {
   const dx = e.clientX - down.x, dy = e.clientY - down.y;
   if (!down.moved && Math.hypot(dx, dy) > 6) {
     down.moved = true;
-    if (down.act === 'node' && !present && down.id !== cur.root.id) {
+    if (down.act === 'resize' && !present) {
+      // 칸 너비 손잡이: 끄는 만큼 글자 칸이 넓어지거나 좁아진다
+      if (editing) commit();
+      const f = findNode(cur.root, down.id);
+      if (f) { pushUndo(); const n = f.n; drag = { resize: true, node: n, start: toMap(down.x, down.y), w0: n._w - n._s.padX * 2 - (n._shape === 'pill' ? n._h * 0.5 : 0), fx0: n.fx }; }
+    } else if (down.act === 'node' && !present && down.id !== cur.root.id) {
       if (editing) commit();
       const f = findNode(cur.root, down.id);
       if (f && cur.layout === 'free') {
@@ -260,7 +265,13 @@ svg.addEventListener('pointermove', e => {
     } else svg.classList.add('panning');
   }
   if (!down.moved) return;
-  if (drag && drag.free) {
+  if (drag && drag.resize) {
+    const p = toMap(e.clientX, e.clientY), n = drag.node, isRoot = n === cur.root;
+    const mx = p.x - drag.start.x, tw = Math.max(24, Math.round(drag.w0 + (isRoot && cur.layout === 'free' ? 2 : 1) * mx));
+    n.tw = tw;
+    if (cur.layout === 'free' && !isRoot && typeof drag.fx0 === 'number') n.fx = Math.round(drag.fx0 + (tw - drag.w0) / 2);   // 왼쪽 끝은 그대로
+    render();
+  } else if (drag && drag.free) {
     const p = toMap(e.clientX, e.clientY), mx = p.x - drag.start.x, my = p.y - drag.start.y;
     for (const [m, x0, y0] of drag.orig) { m.fx = Math.round(x0 + mx); m.fy = Math.round(y0 + my); }
     const hit = nodeAt(p.x, p.y, drag.node); drag.target = hit ? hit.id : null;
@@ -280,6 +291,7 @@ function endPointer(e) {
   const d = down; down = null; if (!d) return;
   if (drag) {
     const dr = drag; drag = null; $('#ghost').hidden = true;
+    if (dr.resize) { selId = dr.node.id; render(); save(); return; }
     if (dr.free) {
       // 다른 가지 위에 놓으면 그 가지 아래로 들어가고, 빈 곳에 놓으면 그 자리에 머문다
       const f = findNode(cur.root, dr.id), t = dr.target && findNode(cur.root, dr.target);
@@ -304,6 +316,11 @@ function endPointer(e) {
   if (d.act === 'node') startEdit(d.id);
   else if (d.act === 'toggle') { if (editing) commit(); toggleFold(d.id); }
   else if (d.act === 'add') { if (editing) commit(); d.dir ? addDir(d.id, d.dir) : addChild(d.id); }
+  else if (d.act === 'resize') {
+    // 손잡이를 두 번 누르면 자동 너비로
+    const now = Date.now();
+    if (lastResizeTap && now - lastResizeTap < 450) { lastResizeTap = 0; resetWidth(d.id); } else lastResizeTap = now;
+  }
   else if (d.act === 'note') { if (editing) commit(); selId = d.id; openPanel(true); render(); setTimeout(() => $('#pNote').focus(), 50); }
   else {
     if (editing) commit();
@@ -318,7 +335,13 @@ function endPointer(e) {
     selId = null; render();
   }
 }
-let lastTap = null;
+let lastTap = null, lastResizeTap = 0;
+$('#pWidthAuto').onclick = () => selId && resetWidth(selId);
+function resetWidth(id) {
+  if (editing) commit();
+  const f = findNode(cur.root, id); if (!f || typeof f.n.tw !== 'number') return;
+  pushUndo(); delete f.n.tw; selId = id; render(); save(); toast('칸 너비를 자동으로 되돌렸어요');
+}
 /* 자유 캔버스: 고른 가지에서 왼쪽(L)·오른쪽(R)·위(U)·아래(D)로 새 가지를 뻗는다.
    그 자리에 이미 가지가 있으면 옆으로 비켜 빈 곳을 찾는다. */
 function addDir(id, dir) {
@@ -498,6 +521,7 @@ function fillPanel() {
   const colors = [...new Set([...th.palette, ...EXTRA_COLORS])];
   $('#pColors').innerHTML = `<button class="auto${n.color ? '' : ' on'}" data-color="" title="자동 색">자동</button>` +
     colors.map(c => `<button data-color="${c}" style="background:${c}" class="${n.color === c ? 'on' : ''}" title="${c}"></button>`).join('');
+  $('#pWidthAuto').disabled = typeof n.tw !== 'number';
   $('#pEdgeBox').hidden = cur.layout !== 'free' || n === cur.root;
   $('#pEdges').innerHTML = `<button data-edge="" class="${n.edge ? '' : 'on'}">전체 따름</button>` + Object.entries(EDGES).map(([k, v]) => `<button data-edge="${k}" class="${n.edge === k ? 'on' : ''}">${v}</button>`).join('');
   $('#pShapes').innerHTML = Object.entries(SHAPES).map(([k, v]) => `<button data-shape="${k}" class="${(n.shape || 'auto') === k ? 'on' : ''}">${v}</button>`).join('');

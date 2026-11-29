@@ -73,7 +73,9 @@ function defaultShape(layout, d) {
 function measureNode(n, d, layout, color, theme) {
   const s = styleFor(d);
   const shape = (n.shape && n.shape !== 'auto') ? n.shape : defaultShape(layout, d);
-  const maxW = shape === 'circle' ? Math.min(s.maxW, 150) : s.maxW;
+  // n.tw = 사용자가 손잡이로 정한 글자 칸 너비(있으면 그 너비에서 줄을 바꾼다)
+  const tw = typeof n.tw === 'number' && n.tw > 0 ? n.tw : 0;
+  const maxW = tw || (shape === 'circle' ? Math.min(s.maxW, 150) : s.maxW);
   const label = (n.icon ? n.icon + ' ' : '') + n.text;
   const lines = wrapText(label, s, maxW);
   const lh = s.size * 1.35;
@@ -81,7 +83,7 @@ function measureNode(n, d, layout, color, theme) {
   const noteW = n.note ? 20 : 0;
   let iw = 0, ih = 0;
   if (n.image) { iw = Math.min(n.imgW || 160, 180); ih = iw * (n.imgH || 120) / (n.imgW || 160); }
-  const cw = Math.max(textW + noteW, iw), ch = lines.length * lh + (iw ? ih + 6 : 0);
+  const cw = Math.max(textW + noteW, iw, tw), ch = lines.length * lh + (iw ? ih + 6 : 0);
   let w = cw + s.padX * 2, h = ch + s.padY * 2;
   w = Math.max(w, d === 0 ? 110 : d === 1 ? 56 : 36);
   if (shape === 'pill') w += h * 0.5;
@@ -366,6 +368,11 @@ function renderSVG(map, theme, opt = {}) {
       if (opt.selId === n.id) {
         const r = shape === 'circle' ? `<circle cx="${x + w / 2}" cy="${y + h / 2}" r="${w / 2 + 6}"` : `<rect x="${x - 5}" y="${y - 5}" width="${w + 10}" height="${h + 10}" rx="10"`;
         U += `${r} fill="none" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="${opt.editing === n.id ? '0' : '6 4'}"/>`;
+        if (shape !== 'circle') {
+          // 칸 너비 손잡이(오른쪽 위 모서리): 끌어서 넓히면 한 줄, 좁히면 여러 줄. 두 번 누르면 자동 너비
+          const hx = x + w + 5, hy = y - 5;
+          U += `<g data-act="resize" data-id="${n.id}" style="cursor:ew-resize"><title>끌어서 칸 너비 바꾸기 (두 번 누르면 자동)</title><circle cx="${hx}" cy="${hy}" r="14" fill="#000" fill-opacity="0"/><circle cx="${hx}" cy="${hy}" r="9" fill="#fff" stroke="${opt.sel}" stroke-width="2.2"/><path d="M${hx - 5},${hy} H${hx + 5} M${hx - 2.5},${hy - 2.5} L${hx - 5},${hy} L${hx - 2.5},${hy + 2.5} M${hx + 2.5},${hy - 2.5} L${hx + 5},${hy} L${hx + 2.5},${hy + 2.5}" fill="none" stroke="${opt.sel}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+        }
       }
       if (d > 0 && n.children.length && layout !== 'bubble' && layout !== 'free') {
         const f = foldPoint(layout, n);
