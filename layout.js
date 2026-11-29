@@ -257,7 +257,19 @@ function edgePath(layout, p, c, prevSib) {
       if (p._d === 1) { const px = p._x + 18, py = up ? p._y : p._y + p._h; return `M${px},${py} V${y} H${c._x}`; }
       const px = p._x + 14, py = up ? p._y : p._y + p._h; return `M${px},${py} V${y} H${c._x}`;
     }
-    case 'bubble': case 'free': return `M${cxm(p)},${cym(p)} L${cxm(c)},${cym(c)}`;
+    case 'bubble': return `M${cxm(p)},${cym(p)} L${cxm(c)},${cym(c)}`;
+    case 'free': {
+      /* 부모 옆(또는 위·아래) 가장자리 한 점에서 아이 가장자리로 부드러운 곡선 */
+      const dx = cxm(c) - cxm(p), dy = cym(c) - cym(p);
+      const gx = Math.abs(dx) - (p._w + c._w) / 2, gy = Math.abs(dy) - (p._h + c._h) / 2;
+      if (gx <= 0 && gy <= 0) return `M${cxm(p)},${cym(p)} L${cxm(c)},${cym(c)}`;
+      if (gx >= gy) {
+        const sx = dx > 0 ? p._x + p._w : p._x, ex = dx > 0 ? c._x : c._x + c._w, sy = cym(p), ey = cym(c), h = (ex - sx) / 2;
+        return `M${sx},${sy} C${sx + h},${sy} ${ex - h},${ey} ${ex},${ey}`;
+      }
+      const sy = dy > 0 ? p._y + p._h : p._y, ey = dy > 0 ? c._y : c._y + c._h, sx = cxm(p), ex = cxm(c), v = (ey - sy) / 2;
+      return `M${sx},${sy} C${sx},${sy + v} ${ex},${ey - v} ${ex},${ey}`;
+    }
     case 'right': {
       const px = p._x + p._w, py = p._d === 0 ? cym(p) : anchorY(p), x = c._x, y = anchorY(c), mx = px + Math.min(22, (x - px) / 2);
       return `M${px},${py} H${mx} V${y} H${x}`;
