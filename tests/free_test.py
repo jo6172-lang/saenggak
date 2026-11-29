@@ -112,12 +112,27 @@ with sync_playwright() as p:
     pg.click("#tChild"); pg.keyboard.type("자식"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
     check("「아래 가지」 → 그 가지 아래(자식)에 생김", pg.evaluate("cur.root.children[0].children.some(c=>c.text==='자식')"))
 
+    # 「나」에서 몇 개든: ＋ 생각 6번 + Enter 두 번 흐름 6번 = 12개, 겹침 없이
+    pg.click("#bBack"); pg.wait_for_timeout(400); pg.click("#tplRow [data-tpl=me]"); pg.wait_for_timeout(600)
+    words = ["꿈", "가족", "공부", "건강", "돈", "친구", "취미", "일", "여행", "책", "운동", "마음"]
+    for w in words[:6]:
+        pg.evaluate("selId = cur.root.id; render()"); pg.click("#tSpoke"); pg.keyboard.type(w); pg.keyboard.press("Enter"); pg.wait_for_timeout(120)
+    pg.keyboard.press("Enter"); pg.wait_for_timeout(150)
+    for w in words[6:]:
+        pg.keyboard.type(w); pg.keyboard.press("Enter"); pg.wait_for_timeout(120); pg.keyboard.press("Enter"); pg.wait_for_timeout(120)
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
+    info = pg.evaluate("""(()=>{const k=cur.root.children.filter(c=>c.text);const bx=k.map(c=>[c._x,c._y,c._w,c._h]);let ov=0;
+      for(let i=0;i<bx.length;i++)for(let j=i+1;j<bx.length;j++){const a=bx[i],b=bx[j];if(a[0]<b[0]+b[2]&&b[0]<a[0]+a[2]&&a[1]<b[1]+b[3]&&b[1]<a[1]+a[3])ov++}
+      return {n:k.length, empty:cur.root.children.length-k.length, ov}})()""")
+    check("「나」에서 12개 뻗기 (＋ 생각, Enter 두 번)", info["n"] == 12 and info["empty"] == 0)
+    check("12개가 서로 겹치지 않음", info["ov"] == 0)
+
     # 휴대폰 터치로 끌기
     ph = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True).new_page()
     ph.on("pageerror", lambda e: errs.append(str(e)))
     ph.goto(URL); ph.wait_for_timeout(800)
     ph.tap("#tplRow [data-tpl=me]"); ph.wait_for_timeout(700)
-    ph.evaluate("selId = cur.root.id; render()"); ph.tap(".tools .dir[data-dir=D]"); ph.keyboard.type("휴대폰 생각"); ph.keyboard.press("Enter"); ph.wait_for_timeout(300)
+    ph.evaluate("selId = cur.root.id; render()"); ph.tap("#tSpoke"); ph.keyboard.type("휴대폰 생각"); ph.keyboard.press("Enter"); ph.wait_for_timeout(300)
     a = box(ph, "휴대폰 생각"); before = nodes(ph)["휴대폰 생각"]
     cdp = ph.context.new_cdp_session(ph)
     x0, y0 = a["x"] + a["width"] / 2, a["y"] + a["height"] / 2

@@ -154,6 +154,7 @@ ed.addEventListener('blur', () => setTimeout(() => { if (editing && document.act
 
 /* ================= 가지 다루기 ================= */
 function addChild(id) {
+  if (cur.layout === 'free') return addSpoke(id);
   const f = findNode(cur.root, id || selId || cur.root.id); if (!f) return;
   pushUndo(); const c = mk(''); f.n.children.push(c); f.n.collapsed = false;
   startEdit(c.id, true);
@@ -161,6 +162,7 @@ function addChild(id) {
 function addSibling(id) {
   const f = findNode(cur.root, id || selId); if (!f) return;
   if (!f.p) return addChild(f.n.id);
+  if (cur.layout === 'free') return addSpoke(f.p.id);   // 자유 캔버스: 같은 부모(예: 「나」) 둘레에 하나 더
   pushUndo(); const c = mk('');
   if (f.d === 1 && f.n.side) c.side = f.n.side;
   f.p.children.splice(f.p.children.indexOf(f.n) + 1, 0, c);
@@ -329,6 +331,32 @@ function addDir(id, dir) {
     const s = (i % 2 ? 1 : -1) * Math.ceil(i / 2);
     if (v[0]) y = by + s * 62; else x = bx + s * 150;
   }
+  pushUndo(); const c = mk(''); c.fx = Math.round(x); c.fy = Math.round(y);
+  n.children.push(c); n.collapsed = false; startEdit(c.id, true);
+}
+/* 자유 캔버스: 몇 개든 계속 뻗는다. 지금 가지들 사이에서 가장 넓게 빈 방향을 골라 놓는다
+   (1개 → 오른쪽, 2개 → 왼쪽, 3·4개 → 위·아래, 그 뒤로는 빈틈마다). 많아지면 원이 저절로 커진다. */
+function addSpoke(id) {
+  const f = findNode(cur.root, id || selId || cur.root.id); if (!f) return;
+  const n = f.n, kids = n.children.filter(c => typeof c.fx === 'number');
+  const away = f.p ? Math.atan2(n.fy - f.p.fy, n.fx - f.p.fx) : 0;   // 큰 가지는 「나」 반대쪽부터
+  const angs = kids.map(c => Math.atan2(c.fy - n.fy, c.fx - n.fx));
+  if (f.p) angs.push(away + Math.PI);                               // 부모 쪽은 비워 둔다
+  let ang = away;
+  if (angs.length) {
+    const s = angs.map(a => (a % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)).sort((a, b) => a - b);
+    let best = -1;
+    for (let i = 0; i < s.length; i++) {
+      const a = s[i], b = i + 1 < s.length ? s[i + 1] : s[0] + 2 * Math.PI;
+      if (b - a > best + 1e-6) { best = b - a; ang = a + (b - a) / 2; }
+    }
+    if (s.length === 1) ang = s[0] + Math.PI;
+  }
+  const dist = kids.length ? kids.reduce((t, c) => t + Math.hypot(c.fx - n.fx, c.fy - n.fy), 0) / kids.length : n._w / 2 + 130;
+  let r = Math.max(dist, n._w / 2 + 110, (kids.length + 1) * 150 / (2 * Math.PI));
+  const busy = (x, y) => { let b = false; walk(cur.root, m => { if (m._vis && typeof m.fx === 'number' && Math.abs(m.fx - x) < m._w / 2 + 55 && Math.abs(m.fy - y) < m._h / 2 + 24) b = true; }); return b; };
+  let x = n.fx + Math.cos(ang) * r, y = n.fy + Math.sin(ang) * r;
+  for (let i = 0; i < 12 && busy(x, y); i++) { r += 45; x = n.fx + Math.cos(ang) * r; y = n.fy + Math.sin(ang) * r; }
   pushUndo(); const c = mk(''); c.fx = Math.round(x); c.fy = Math.round(y);
   n.children.push(c); n.collapsed = false; startEdit(c.id, true);
 }
@@ -537,6 +565,10 @@ $('#tSib').onclick = () => {
   if (mode === 'outline') setMode('map'); const id = editing || selId;
   if (!id || id === cur.root.id) { toast('가운데 주제에는 옆 가지가 없어요. 큰 가지를 하나 고른 뒤 눌러 주세요'); return; }
   if (editing) commit(); addSibling(id);
+};
+$('#tSpoke').onclick = () => {
+  if (mode === 'outline') setMode('map'); const id = editing || selId || cur.root.id;
+  if (editing) commit(); addSpoke(id);
 };
 document.querySelectorAll('.tools .dir').forEach(b => b.onclick = () => {
   if (mode === 'outline') setMode('map'); const id = editing || selId || cur.root.id;
