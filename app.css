@@ -138,3 +138,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .hint .h-free{display:none}
 body.is-free .hint .h-free{display:inline}
 body.is-free .hint .h-tree{display:none}
+
+/* 자유 캔버스: 아래·옆 가지 대신 네 방향 단추 */
+.tools .dir{display:none;font-size:16px;padding-left:10px;padding-right:10px}
+body.is-free .tools .dir{display:inline-flex}
+body.is-free #tChild,body.is-free #tSib{display:none}
+@media (max-width:760px){body.is-free .tools .dir{flex:0 0 40px;padding:3px 0;font-size:14px}body.is-free .tools button:not(.dir){font-size:11.5px}}

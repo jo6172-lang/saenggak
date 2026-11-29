@@ -36,11 +36,29 @@ with sync_playwright() as p:
 
     # 키보드로 가지 셋
     pg.click("#gN [data-act=node] >> nth=0"); pg.keyboard.press("Escape")
-    for w in ["꿈", "가족", "공부"]:
+    check("자유 캔버스에선 아래·옆 가지 단추 대신 방향 단추", not pg.is_visible("#tChild") and not pg.is_visible("#tSib") and pg.is_visible(".tools .dir[data-dir=L]"))
+    # 네 방향 단추로 뻗기: 꿈=오른쪽, 가족=왼쪽, 공부=위, 일=아래
+    for w, dr in [("꿈", "R"), ("가족", "L"), ("공부", "U"), ("일", "D")]:
         pg.evaluate("selId = cur.root.id; render()")
-        pg.click("#tChild"); pg.keyboard.type(w); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+        pg.click(f".tools .dir[data-dir={dr}]"); pg.keyboard.type(w); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
     pos = nodes(pg)
-    check("가지 셋이 서로 다른 자리에 놓임", len({tuple(pos[w]) for w in ["꿈", "가족", "공부"]}) == 3)
+    check("오른쪽 단추 → 「나」 오른쪽", pos["꿈"][0] > 60 and abs(pos["꿈"][1]) < 30)
+    check("왼쪽 단추 → 「나」 왼쪽", pos["가족"][0] < -60 and abs(pos["가족"][1]) < 30)
+    check("위 단추 → 「나」 위", pos["공부"][1] < -40 and abs(pos["공부"][0]) < 30)
+    check("아래 단추 → 「나」 아래", pos["일"][1] > 40 and abs(pos["일"][0]) < 30)
+    # 같은 쪽으로 한 번 더 → 겹치지 않게 비켜 놓임
+    pg.evaluate("selId = cur.root.id; render()")
+    pg.click(".tools .dir[data-dir=R]"); pg.keyboard.type("돈"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+    pos = nodes(pg)
+    check("같은 쪽 두 번째 가지는 겹치지 않음", pos["돈"][0] > 60 and abs(pos["돈"][1] - pos["꿈"][1]) > 40)
+    # 가지 둘레 ＋ 핸들 (꿈에서 위로)
+    pg.evaluate("selId = cur.root.children.find(c=>c.text==='꿈').id; render()")
+    check("고른 가지 둘레에 ＋ 네 개", pg.locator("#gU [data-act=add][data-dir]").count() == 4)
+    pg.click("#gU [data-act=add][data-dir=U]"); pg.keyboard.type("꿈 위"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+    pos = nodes(pg)
+    check("둘레 ＋(위) → 꿈 위쪽에 이어짐", pos["꿈 위"][1] < pos["꿈"][1] - 40 and pg.evaluate("cur.root.children.find(c=>c.text==='꿈').children.some(c=>c.text==='꿈 위')"))
+    pg.evaluate("(()=>{const r=cur.root;['돈','일'].forEach(t=>{const i=r.children.findIndex(c=>c.text===t);r.children.splice(i,1)});const k=r.children.find(c=>c.text==='꿈');k.children=[];render();save()})()")
+    pg.wait_for_timeout(200); pos = nodes(pg)
     pg.screenshot(path=O + "/free_1.png")
 
     # 「꿈」을 왼쪽 아래 빈 곳으로 끌기
@@ -82,12 +100,24 @@ with sync_playwright() as p:
     pg.select_option("#selLayout", "mind"); pg.wait_for_timeout(300); pg.select_option("#selLayout", "free"); pg.wait_for_timeout(300)
     check("형식을 바꿨다 돌아와도 자리 그대로", nodes(pg) == pos1)
 
+    # 다른 형식: 「옆 가지」는 가운데 주제에선 꺼지고, 큰 가지에선 진짜 옆(형제) 가지를 만든다
+    pg.click("#bBack"); pg.wait_for_timeout(400); pg.click("#tplRow [data-tpl=blank]"); pg.wait_for_timeout(600)
+    pg.evaluate("selId = cur.root.id; render()")
+    check("가운데 주제 고르면 「옆 가지」 꺼짐", pg.is_disabled("#tSib") and pg.is_visible("#tChild"))
+    n0 = pg.evaluate("cur.root.children.length")
+    pg.evaluate("selId = cur.root.children[0].id; render()")
+    pg.click("#tSib"); pg.keyboard.type("형제"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+    check("큰 가지에서 「옆 가지」 → 같은 줄(형제)에 생김", pg.evaluate("cur.root.children.length") == n0 + 1 and pg.evaluate("cur.root.children[1].text") == "형제")
+    pg.evaluate("selId = cur.root.children[0].id; render()")
+    pg.click("#tChild"); pg.keyboard.type("자식"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+    check("「아래 가지」 → 그 가지 아래(자식)에 생김", pg.evaluate("cur.root.children[0].children.some(c=>c.text==='자식')"))
+
     # 휴대폰 터치로 끌기
     ph = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True).new_page()
     ph.on("pageerror", lambda e: errs.append(str(e)))
     ph.goto(URL); ph.wait_for_timeout(800)
     ph.tap("#tplRow [data-tpl=me]"); ph.wait_for_timeout(700)
-    ph.evaluate("selId = cur.root.id; render()"); ph.tap("#tChild"); ph.keyboard.type("휴대폰 생각"); ph.keyboard.press("Enter"); ph.wait_for_timeout(300)
+    ph.evaluate("selId = cur.root.id; render()"); ph.tap(".tools .dir[data-dir=D]"); ph.keyboard.type("휴대폰 생각"); ph.keyboard.press("Enter"); ph.wait_for_timeout(300)
     a = box(ph, "휴대폰 생각"); before = nodes(ph)["휴대폰 생각"]
     cdp = ph.context.new_cdp_session(ph)
     x0, y0 = a["x"] + a["width"] / 2, a["y"] + a["height"] / 2

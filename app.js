@@ -193,6 +193,7 @@ function refresh() { if (mode === 'outline') renderOutline(); render(); }
 function updateButtons() {
   $('#tUndo').disabled = !undoS.length; $('#tRedo').disabled = !redoS.length;
   $('#tDel').disabled = !selId || selId === cur.root.id;
+  $('#tSib').disabled = !selId || selId === cur.root.id;   // 가운데 주제는 옆 가지(형제)가 없다
   $('#bFocus').classList.toggle('on', !!focusId);
   $('#tPanel').classList.toggle('on', panelOpen);
 }
@@ -230,7 +231,7 @@ svg.addEventListener('pointerdown', e => {
     down = null; drag = null; $('#ghost').hidden = true; return;
   }
   const t = e.target.closest('[data-act]');
-  down = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, act: t && t.dataset.act, id: t && t.dataset.id, moved: false };
+  down = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, act: t && t.dataset.act, id: t && t.dataset.id, dir: t && t.dataset.dir, moved: false };
   try { svg.setPointerCapture(e.pointerId); } catch (_) {}
 });
 svg.addEventListener('pointermove', e => {
@@ -300,7 +301,7 @@ function endPointer(e) {
   if (present) { (d.act === 'node' || !d.act) && presentStep(1); return; }
   if (d.act === 'node') startEdit(d.id);
   else if (d.act === 'toggle') { if (editing) commit(); toggleFold(d.id); }
-  else if (d.act === 'add') { if (editing) commit(); addChild(d.id); }
+  else if (d.act === 'add') { if (editing) commit(); d.dir ? addDir(d.id, d.dir) : addChild(d.id); }
   else if (d.act === 'note') { if (editing) commit(); selId = d.id; openPanel(true); render(); setTimeout(() => $('#pNote').focus(), 50); }
   else {
     if (editing) commit();
@@ -316,6 +317,21 @@ function endPointer(e) {
   }
 }
 let lastTap = null;
+/* 자유 캔버스: 고른 가지에서 왼쪽(L)·오른쪽(R)·위(U)·아래(D)로 새 가지를 뻗는다.
+   그 자리에 이미 가지가 있으면 옆으로 비켜 빈 곳을 찾는다. */
+function addDir(id, dir) {
+  const f = findNode(cur.root, id || selId || cur.root.id); if (!f) return;
+  const n = f.n, v = { L: [-1, 0], R: [1, 0], U: [0, -1], D: [0, 1] }[dir]; if (!v) return;
+  const bx = n.fx + v[0] * (n._w / 2 + 120), by = n.fy + v[1] * (n._h / 2 + 75);
+  const busy = (x, y) => { let b = false; walk(cur.root, m => { if (m._vis && typeof m.fx === 'number' && Math.abs(m.fx - x) < m._w / 2 + 60 && Math.abs(m.fy - y) < m._h / 2 + 26) b = true; }); return b; };
+  let x = bx, y = by;
+  for (let i = 1; i < 16 && busy(x, y); i++) {
+    const s = (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+    if (v[0]) y = by + s * 62; else x = bx + s * 150;
+  }
+  pushUndo(); const c = mk(''); c.fx = Math.round(x); c.fy = Math.round(y);
+  n.children.push(c); n.collapsed = false; startEdit(c.id, true);
+}
 function addAt(x, y) {
   let best = cur.root, bd = Infinity;
   walk(cur.root, n => { if (!n._vis) return; const dd = Math.hypot(n._x + n._w / 2 - x, n._y + n._h / 2 - y); if (dd < bd) { bd = dd; best = n; } });
@@ -354,6 +370,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'enter') { e.preventDefault(); addSibling(selId); }
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); delSel(); }
   else if (k === 'f2' || k === ' ') { e.preventDefault(); startEdit(selId); }
+  else if (k.startsWith('arrow') && e.altKey && cur.layout === 'free') { e.preventDefault(); addDir(selId, { arrowleft: 'L', arrowright: 'R', arrowup: 'U', arrowdown: 'D' }[k]); }
   else if (k.startsWith('arrow')) { e.preventDefault(); moveSel(e.key); }
   else if (e.key.length === 1 && !ctrl && !e.altKey) { startEdit(selId); ed.value = ''; }   // 고른 가지에서 바로 치면 새로 적기
 });
@@ -516,7 +533,15 @@ $('#exportMenu').addEventListener('click', async e => {
   } catch (err) { toast('내보내지 못했어요: ' + err.message); }
 });
 $('#tChild').onclick = () => { if (mode === 'outline') setMode('map'); const id = editing || selId || cur.root.id; if (editing) commit(); addChild(id); };
-$('#tSib').onclick = () => { if (mode === 'outline') setMode('map'); const id = editing || selId; if (editing) commit(); id ? addSibling(id) : addChild(cur.root.id); };
+$('#tSib').onclick = () => {
+  if (mode === 'outline') setMode('map'); const id = editing || selId;
+  if (!id || id === cur.root.id) { toast('가운데 주제에는 옆 가지가 없어요. 큰 가지를 하나 고른 뒤 눌러 주세요'); return; }
+  if (editing) commit(); addSibling(id);
+};
+document.querySelectorAll('.tools .dir').forEach(b => b.onclick = () => {
+  if (mode === 'outline') setMode('map'); const id = editing || selId || cur.root.id;
+  if (editing) commit(); addDir(id, b.dataset.dir);
+});
 $('#tDel').onclick = delSel;
 $('#tUndo').onclick = undo; $('#tRedo').onclick = redo;
 $('#tIn').onclick = () => zoomAt(1.2, stage.clientWidth / 2, stage.clientHeight / 2);

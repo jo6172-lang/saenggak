@@ -357,7 +357,15 @@ function renderSVG(map, theme, opt = {}) {
                          : `<path d="M${f.x - 4},${f.y} H${f.x + 4}" stroke="${color}" stroke-width="2"/>`;
         U += `</g>`;
       }
-      if (opt.selId === n.id && opt.editing !== n.id) {
+      if (layout === 'free' && (opt.selId === n.id || opt.editing === n.id)) {
+        // 자유 캔버스: 고른 가지 둘레 네 방향(← → ↑ ↓) 단추로 원하는 쪽에 가지를 뻗는다
+        const g = 20, mx = x + w / 2, my = y + h / 2, names = { L: '왼쪽', R: '오른쪽', U: '위', D: '아래' };
+        const spots = { L: [x - g, my], R: [x + w + g, my], U: [mx, y - g], D: [mx, y + h + g] };
+        for (const k in spots) {
+          const [ax, ay] = spots[k];
+          U += `<g data-act="add" data-dir="${k}" data-id="${n.id}"><title>${names[k]}으로 가지 뻗기</title><circle cx="${ax}" cy="${ay}" r="13" fill="${opt.sel}"/><path d="M${ax - 5.5},${ay} H${ax + 5.5} M${ax},${ay - 5.5} V${ay + 5.5}" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></g>`;
+        }
+      } else if (opt.selId === n.id && opt.editing !== n.id) {
         const f = d === 0 && layout !== 'org' && layout !== 'tree' && layout !== 'timeline' ? { x: x + w + 6, y: y + h / 2, dx: 1, dy: 0 } : foldPoint(layout, n);
         const off = (d > 0 && n.children.length && layout !== 'bubble' && layout !== 'free') ? 22 : 10;
         const ax = f.x + f.dx * off, ay = f.y + f.dy * off;
