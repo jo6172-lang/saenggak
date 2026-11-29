@@ -371,7 +371,7 @@ function renderSVG(map, theme, opt = {}) {
         if (shape !== 'circle') {
           // 칸 너비 손잡이(오른쪽 위 모서리): 끌어서 넓히면 한 줄, 좁히면 여러 줄. 두 번 누르면 자동 너비
           const hx = x + w + 5, hy = y - 5;
-          U += `<g data-act="resize" data-id="${n.id}" style="cursor:ew-resize"><title>끌어서 칸 너비 바꾸기 (두 번 누르면 자동)</title><circle cx="${hx}" cy="${hy}" r="14" fill="#000" fill-opacity="0"/><circle cx="${hx}" cy="${hy}" r="9" fill="#fff" stroke="${opt.sel}" stroke-width="2.2"/><path d="M${hx - 5},${hy} H${hx + 5} M${hx - 2.5},${hy - 2.5} L${hx - 5},${hy} L${hx - 2.5},${hy + 2.5} M${hx + 2.5},${hy - 2.5} L${hx + 5},${hy} L${hx + 2.5},${hy + 2.5}" fill="none" stroke="${opt.sel}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+          U += `<g data-act="resize" data-id="${n.id}" style="cursor:ew-resize"><title>끌어서 칸 너비 바꾸기 (두 번 누르면 자동)</title><circle cx="${hx}" cy="${hy}" r="17" fill="#000" fill-opacity="0"/><circle cx="${hx}" cy="${hy}" r="12" fill="${opt.sel}" stroke="#fff" stroke-width="2"/><path d="M${hx - 6.5},${hy} H${hx + 6.5} M${hx - 3.5},${hy - 3.5} L${hx - 6.5},${hy} L${hx - 3.5},${hy + 3.5} M${hx + 3.5},${hy - 3.5} L${hx + 6.5},${hy} L${hx + 3.5},${hy + 3.5}" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`;
         }
       }
       if (d > 0 && n.children.length && layout !== 'bubble' && layout !== 'free') {

@@ -29,6 +29,7 @@ const Store = {
 };
 
 /* ================= 상태 ================= */
+let swUpdated = false;
 let cur = null;                 // 지금 연 마인드맵
 let selId = null, editing = null;
 let view = { tx: 0, ty: 0, k: 1 };
@@ -336,7 +337,24 @@ function endPointer(e) {
   }
 }
 let lastTap = null, lastResizeTap = 0;
-$('#pWidthAuto').onclick = () => selId && resetWidth(selId);
+/* 칸 너비를 tw 로 정한다 (자유 캔버스에선 왼쪽 끝을 그대로 둔다) */
+function setWidth(id, tw) {
+  if (editing) commit();
+  const f = findNode(cur.root, id); if (!f) return;
+  const n = f.n, old = n._w - n._s.padX * 2 - (n._shape === 'pill' ? n._h * 0.5 : 0);
+  tw = Math.max(24, Math.round(tw)); if (n.tw === tw) return;
+  pushUndo(); n.tw = tw;
+  if (cur.layout === 'free' && n !== cur.root && typeof n.fx === 'number') n.fx = Math.round(n.fx + (tw - old) / 2);
+  selId = id; render(); save();
+}
+$('#pWidth').addEventListener('click', e => {
+  const b = e.target.closest('[data-w]'), f = b && selId && findNode(cur.root, selId); if (!f) return;
+  const n = f.n, cw = n._w - n._s.padX * 2 - (n._shape === 'pill' ? n._h * 0.5 : 0);
+  if (b.dataset.w === 'auto') resetWidth(selId);
+  else if (b.dataset.w === 'narrow') setWidth(selId, cw - 40);
+  else if (b.dataset.w === 'wide') setWidth(selId, cw + 40);
+  else { const label = (n.icon ? n.icon + ' ' : '') + n.text; setWidth(selId, Math.ceil(Math.max(...label.split('\n').map(l => meas(l, n._s)))) + 2); }
+});
 function resetWidth(id) {
   if (editing) commit();
   const f = findNode(cur.root, id); if (!f || typeof f.n.tw !== 'number') return;
@@ -674,6 +692,7 @@ async function goHome(fromPop, skipSave) {
   if (cur && !skipSave && saveT) { clearTimeout(saveT); saveT = null; cur.updated = Date.now(); try { const rec = record(); await Store.put(rec); Sync.push(rec, true); } catch (_) {} }
   if (present) stopPresent();
   cur = null; $('#editor').hidden = true; $('#home').hidden = false;
+  if (swUpdated) { location.reload(); return; }
   if (!fromPop && history.state && history.state.map) history.replaceState(null, '', location.pathname);
   renderHome();
 }
@@ -727,6 +746,12 @@ $('#hSync').onclick = async () => {
   $('#tplRow').innerHTML = tplCards(true);
   renderHome(); Sync.onState();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const hadSW = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+    // 새 판이 들어오면: 첫 화면이면 바로 새로 고치고, 고치는 중이면 알려만 준다
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadSW) return;
+      if (!cur) location.reload(); else { swUpdated = true; toast('새 판이 나왔어요. 목록으로 나가면 바뀌어요'); }
+    });
   }
 })();

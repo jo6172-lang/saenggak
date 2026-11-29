@@ -80,6 +80,21 @@ with sync_playwright() as p:
     pg.click("#pWidthAuto"); pg.wait_for_timeout(250)
     check("「자동 너비」 누르면 자동으로", info(pg)["tw"] is None and not pg.is_enabled("#pWidthAuto"))
     pg.click("#pClose")
+    # 사람처럼 칸을 직접 눌렀을 때 손잡이가 보이는지
+    pg.keyboard.press("Escape"); pg.evaluate("selId=null; render()"); pg.wait_for_timeout(150)
+    pg.locator("#gN [data-act=node]", has_text="기획").first.click(); pg.wait_for_timeout(250)
+    hb = pg.locator("#gU [data-act=resize] circle").nth(1).bounding_box()
+    check("칸을 직접 누르면 파란 ↔ 손잡이가 보임 (지름 20px 이상)", hb is not None and hb["width"] >= 20)
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(150)
+    pg.evaluate("selId=" + repr(info(pg)["id"]) + "; render()")
+    pg.click("#tPanel"); pg.wait_for_timeout(250)
+    w0 = info(pg)["w"]; pg.click("#pWidth [data-w=wide]"); pg.wait_for_timeout(150); w1 = info(pg)["w"]
+    check("꾸미기 「넓게」 → 칸이 넓어짐", w1 > w0 + 30)
+    pg.click("#pWidth [data-w=narrow]"); pg.click("#pWidth [data-w=narrow]"); pg.wait_for_timeout(150)
+    check("꾸미기 「좁게」 → 칸이 좁아짐", info(pg)["w"] < w1 - 60)
+    pg.click("#pWidth [data-w=one]"); pg.wait_for_timeout(150)
+    check("꾸미기 「한 줄로」 → 한 줄", info(pg)["lines"] == 1)
+    pg.click("#pClose")
     # 다른 틀(마인드맵)에서도
     setup(pg, "mind")
     a = info(pg); drag(pg, 520); b1 = info(pg)

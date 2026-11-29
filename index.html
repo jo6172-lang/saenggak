@@ -30,6 +30,7 @@
     <div id="mapList" class="map-grid"></div>
     <p id="emptyMsg" class="muted" hidden>아직 만든 마인드맵이 없어요. 위에서 틀을 하나 골라 시작해 보세요.</p>
     <p class="muted foot" id="footNote">마인드맵은 이 기기 안에 저장돼요.</p>
+    <p class="muted foot" id="verNote">앱 판: 8 (11월 30일 · 칸 너비 조절)</p>
   </main>
 </section>
 
@@ -99,7 +100,7 @@
       <div id="pBody">
         <h4>색</h4><div id="pColors" class="swatches"></div>
         <h4>모양</h4><div id="pShapes" class="chips"></div>
-        <h4>칸 너비</h4><div class="row"><span class="muted" style="flex:1;font-size:13px">고른 칸 오른쪽 위 ↔ 손잡이를 끌어 넓히거나 좁혀요</span><button id="pWidthAuto">자동 너비</button></div>
+        <h4>칸 너비 <span class="muted" style="font-weight:400">(칸 오른쪽 위 파란 ↔ 를 끌어도 돼요)</span></h4><div class="chips" id="pWidth"><button data-w="narrow">◀ 좁게</button><button data-w="wide">넓게 ▶</button><button data-w="one">한 줄로</button><button id="pWidthAuto" data-w="auto">자동 너비</button></div>
         <div id="pEdgeBox"><h4>연결선 <span class="muted" style="font-weight:400">(이 가지로 들어오는 선)</span></h4><div id="pEdges" class="chips"></div></div>
         <h4>아이콘</h4><div id="pIcons" class="icons"></div>
         <h4>메모</h4><textarea id="pNote" rows="4" aria-label="메모" placeholder="이 가지에 붙일 긴 설명을 적어요"></textarea>
