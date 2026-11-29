@@ -40,6 +40,7 @@
     <input id="title" class="title" maxlength="60" placeholder="제목" aria-label="마인드맵 제목">
     <select id="selLayout" title="형식" aria-label="형식"></select>
     <select id="selTheme" title="색 테마" aria-label="색 테마"></select>
+    <select id="selEdge" title="연결선 모양" aria-label="연결선 모양"></select>
     <div class="seg" role="group" aria-label="보기">
       <button id="vMap" class="on">지도</button><button id="vList">목록</button>
     </div>
@@ -98,6 +99,7 @@
       <div id="pBody">
         <h4>색</h4><div id="pColors" class="swatches"></div>
         <h4>모양</h4><div id="pShapes" class="chips"></div>
+        <div id="pEdgeBox"><h4>연결선 <span class="muted" style="font-weight:400">(이 가지로 들어오는 선)</span></h4><div id="pEdges" class="chips"></div></div>
         <h4>아이콘</h4><div id="pIcons" class="icons"></div>
         <h4>메모</h4><textarea id="pNote" rows="4" aria-label="메모" placeholder="이 가지에 붙일 긴 설명을 적어요"></textarea>
         <h4>그림</h4>

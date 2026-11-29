@@ -30,7 +30,7 @@ const Sync = {
       }
       if (!local || (r.updated || 0) > (local.updated || 0)) {
         let root; try { root = JSON.parse(r.root); } catch (_) { continue; }
-        const m = { id: r.id, title: r.title || '', layout: r.layout || 'mind', theme: r.theme || 'bright', created: r.created || r.updated, updated: r.updated, root };
+        const m = { id: r.id, title: r.title || '', layout: r.layout || 'mind', theme: r.theme || 'bright', edge: r.edge || '', created: r.created || r.updated, updated: r.updated, root };
         await Store.put(m);
         this.onRemote && this.onRemote(m, r.device !== this.device);
       }
@@ -49,7 +49,7 @@ const Sync = {
     if (!this.user || !m) return;
     clearTimeout(this.timers[m.id]);
     const send = () => {
-      const data = { id: m.id, title: m.title || '', layout: m.layout, theme: m.theme, created: m.created || m.updated, updated: m.updated, deleted: false, device: this.device, root: JSON.stringify(m.root) };
+      const data = { id: m.id, title: m.title || '', layout: m.layout, theme: m.theme, edge: m.edge || '', created: m.created || m.updated, updated: m.updated, deleted: false, device: this.device, root: JSON.stringify(m.root) };
       if (data.root.length > 900000) { this.onState && this.onState('큰 그림이 많아 이 마인드맵은 공유하지 못했어요. 그림을 줄여 주세요.'); return; }
       this.remote.set(m.id, { updated: m.updated, deleted: false });
       Promise.resolve(this.backend.put(this.user.uid, data)).catch(e => this.onState && this.onState('공유 저장 실패: ' + (e.code || e.message)));

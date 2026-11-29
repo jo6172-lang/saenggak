@@ -16,6 +16,9 @@ const THEMES = {
             palette: ['#ff8a5b', '#5fd38d', '#5fa8ff', '#c78bff', '#ff6f91', '#3ad1d1', '#ffc145', '#9b8cff'] },
 };
 
+/* 자유 캔버스 연결선 모양 */
+const EDGES = { curve: '곡선', elbow: '꺾은 선', straight: '곧은 선' };
+
 const LAYOUTS = {
   mind: '마인드맵 (양쪽으로)',
   right: '논리도 (오른쪽으로)',
@@ -240,7 +243,7 @@ function doLayout(map, theme) {
 }
 
 /* ---------- 잇는 선 ---------- */
-function edgePath(layout, p, c, prevSib) {
+function edgePath(layout, p, c, prevSib, edge) {
   const cxm = n => n._x + n._w / 2, cym = n => n._y + n._h / 2;
   switch (layout) {
     case 'org': {
@@ -262,12 +265,14 @@ function edgePath(layout, p, c, prevSib) {
       /* 부모 옆(또는 위·아래) 가장자리 한 점에서 아이 가장자리로 부드러운 곡선 */
       const dx = cxm(c) - cxm(p), dy = cym(c) - cym(p);
       const gx = Math.abs(dx) - (p._w + c._w) / 2, gy = Math.abs(dy) - (p._h + c._h) / 2;
-      if (gx <= 0 && gy <= 0) return `M${cxm(p)},${cym(p)} L${cxm(c)},${cym(c)}`;
+      if (edge === 'straight' || (gx <= 0 && gy <= 0)) return `M${cxm(p)},${cym(p)} L${cxm(c)},${cym(c)}`;
       if (gx >= gy) {
         const sx = dx > 0 ? p._x + p._w : p._x, ex = dx > 0 ? c._x : c._x + c._w, sy = cym(p), ey = cym(c), h = (ex - sx) / 2;
+        if (edge === 'elbow') { const mx = sx + Math.sign(h) * Math.min(24, Math.abs(h)); return `M${sx},${sy} H${mx} V${ey} H${ex}`; }
         return `M${sx},${sy} C${sx + h},${sy} ${ex - h},${ey} ${ex},${ey}`;
       }
       const sy = dy > 0 ? p._y + p._h : p._y, ey = dy > 0 ? c._y : c._y + c._h, sx = cxm(p), ex = cxm(c), v = (ey - sy) / 2;
+      if (edge === 'elbow') { const my = sy + Math.sign(v) * Math.min(24, Math.abs(v)); return `M${sx},${sy} V${my} H${ex} V${ey}`; }
       return `M${sx},${sy} C${sx},${sy + v} ${ex},${ey - v} ${ex},${ey}`;
     }
     case 'right': {
@@ -311,7 +316,7 @@ function renderSVG(map, theme, opt = {}) {
     k.forEach((c, i) => {
       if (vis(c)) {
         const w = c._d === 1 ? (layout === 'timeline' ? 3.5 : 3) : 2;
-        E += `<path d="${edgePath(layout, n, c, i > 0 ? k[i - 1] : null)}" fill="none" stroke="${c._color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dim(c)}/>`;
+        E += `<path d="${edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || map.edge)}" fill="none" stroke="${c._color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dim(c)}/>`;
       }
       visit(c);
     });

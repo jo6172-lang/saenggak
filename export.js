@@ -68,7 +68,7 @@ function treeToMd(n, d = 0) {
 }
 function exportMD(map) { downloadBlob(new Blob([treeToMd(map.root)], { type: 'text/markdown' }), safeName(map.root.text, '.md')); }
 function exportJSON(map) {
-  const data = { app: '생각펼치기', version: 1, title: map.title, layout: map.layout, theme: map.theme, root: stripTemp(map.root) };
+  const data = { app: '생각펼치기', version: 1, title: map.title, layout: map.layout, theme: map.theme, edge: map.edge, root: stripTemp(map.root) };
   downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), safeName(map.title || map.root.text, '.saenggak.json'));
 }
 

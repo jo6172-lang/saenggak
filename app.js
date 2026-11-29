@@ -42,12 +42,12 @@ const stage = $('#stage'), ed = $('#edit');
 
 function toast(m) { const t = $('#toast'); t.textContent = m; t.style.opacity = 1; clearTimeout(t._t); t._t = setTimeout(() => (t.style.opacity = 0), 2000); }
 function fixTree(root) { const seen = new Set(); walk(root, n => { if (!n.id || seen.has(n.id)) n.id = newId(); seen.add(n.id); n.children = n.children || []; n.text = n.text ?? ''; }); return root; }
-const snap = () => JSON.stringify({ root: stripTemp(cur.root), layout: cur.layout, theme: cur.theme });
+const snap = () => JSON.stringify({ root: stripTemp(cur.root), layout: cur.layout, theme: cur.theme, edge: cur.edge });
 function pushUndo(s) { undoS.push(s ?? snap()); if (undoS.length > 200) undoS.shift(); redoS = []; }
-function restoreSnap(s) { const o = JSON.parse(s); cur.root = fixTree(o.root); cur.layout = o.layout; cur.theme = o.theme; if (selId && !findNode(cur.root, selId)) selId = null; syncSelects(); }
+function restoreSnap(s) { const o = JSON.parse(s); cur.root = fixTree(o.root); cur.layout = o.layout; cur.theme = o.theme; cur.edge = o.edge; if (selId && !findNode(cur.root, selId)) selId = null; syncSelects(); }
 
 /* ================= 저장 ================= */
-const record = () => ({ id: cur.id, title: cur.title, layout: cur.layout, theme: cur.theme, created: cur.created, updated: cur.updated, root: stripTemp(cur.root) });
+const record = () => ({ id: cur.id, title: cur.title, layout: cur.layout, theme: cur.theme, edge: cur.edge, created: cur.created, updated: cur.updated, root: stripTemp(cur.root) });
 function showSaved() {
   if (!Store.db) { $('#status').textContent = '저장 안 됨 (백업 파일로 저장하세요)'; return; }
   $('#status').textContent = Sync.user ? (Sync.online ? '☁ 저장·공유됨' : '저장됨 · 인터넷이 되면 공유') : '저장됨';
@@ -498,6 +498,8 @@ function fillPanel() {
   const colors = [...new Set([...th.palette, ...EXTRA_COLORS])];
   $('#pColors').innerHTML = `<button class="auto${n.color ? '' : ' on'}" data-color="" title="자동 색">자동</button>` +
     colors.map(c => `<button data-color="${c}" style="background:${c}" class="${n.color === c ? 'on' : ''}" title="${c}"></button>`).join('');
+  $('#pEdgeBox').hidden = cur.layout !== 'free' || n === cur.root;
+  $('#pEdges').innerHTML = `<button data-edge="" class="${n.edge ? '' : 'on'}">전체 따름</button>` + Object.entries(EDGES).map(([k, v]) => `<button data-edge="${k}" class="${n.edge === k ? 'on' : ''}">${v}</button>`).join('');
   $('#pShapes').innerHTML = Object.entries(SHAPES).map(([k, v]) => `<button data-shape="${k}" class="${(n.shape || 'auto') === k ? 'on' : ''}">${v}</button>`).join('');
   $('#pIcons').innerHTML = `<button data-icon="" class="${n.icon ? '' : 'on'}" title="없음" style="font-size:13px">없음</button>` +
     ICONS.map(i => `<button data-icon="${i}" class="${n.icon === i ? 'on' : ''}">${i}</button>`).join('');
@@ -515,6 +517,7 @@ $('#panel').addEventListener('click', e => {
   if ('color' in b.dataset) setProp('color', b.dataset.color);
   else if ('shape' in b.dataset) setProp('shape', b.dataset.shape === 'auto' ? '' : b.dataset.shape);
   else if ('icon' in b.dataset) setProp('icon', b.dataset.icon);
+  else if ('edge' in b.dataset) setProp('edge', b.dataset.edge);
 });
 let noteSnap = null;
 $('#pNote').addEventListener('focus', () => { noteSnap = snap(); });
@@ -537,11 +540,13 @@ $('#pImgDel').onclick = () => { const f = findNode(cur.root, selId); if (!f || !
 $('#pClose').onclick = () => openPanel(false);
 
 /* ================= 위쪽 단추 ================= */
-function syncSelects() { $('#selLayout').value = cur.layout; $('#selTheme').value = cur.theme; document.body.classList.toggle('is-free', cur.layout === 'free'); }
+function syncSelects() { $('#selLayout').value = cur.layout; $('#selTheme').value = cur.theme; $('#selEdge').value = EDGES[cur.edge] ? cur.edge : 'curve'; document.body.classList.toggle('is-free', cur.layout === 'free'); }
 $('#selLayout').innerHTML = Object.entries(LAYOUTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 $('#selTheme').innerHTML = Object.entries(THEMES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
 $('#selLayout').onchange = e => { if (editing) commit(); pushUndo(); cur.layout = e.target.value; syncSelects(); render(); fitTo(null, true); save(); };
 $('#selTheme').onchange = e => { if (editing) commit(); pushUndo(); cur.theme = e.target.value; render(); save(); };
+$('#selEdge').innerHTML = Object.entries(EDGES).map(([k, v]) => `<option value="${k}">선: ${v}</option>`).join('');
+$('#selEdge').onchange = e => { if (editing) commit(); pushUndo(); cur.edge = e.target.value; render(); save(); };
 $('#title').addEventListener('input', e => { cur.title = e.target.value; save(); });
 $('#vMap').onclick = () => setMode('map');
 $('#vList').onclick = () => setMode('outline');
@@ -625,7 +630,7 @@ $('#hOpen').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   const txt = await file.text(); let m;
   try { const j = JSON.parse(txt); const r = j.root || j; if (typeof r.text !== 'string') throw 0;
-        m = { id: 'm' + Date.now().toString(36), title: j.title || '', layout: LAYOUTS[j.layout] ? j.layout : 'mind', theme: THEMES[j.theme] ? j.theme : 'bright', root: fixTree(r) }; }
+        m = { id: 'm' + Date.now().toString(36), title: j.title || '', layout: LAYOUTS[j.layout] ? j.layout : 'mind', theme: THEMES[j.theme] ? j.theme : 'bright', edge: EDGES[j.edge] ? j.edge : undefined, root: fixTree(r) }; }
   catch (_) { m = { id: 'm' + Date.now().toString(36), title: file.name.replace(/\.[^.]+$/, ''), layout: 'mind', theme: 'bright', root: fixTree(mdToTree(txt, mk)) }; }
   m.created = m.updated = Date.now(); await Store.put(m); Sync.push(m, true); openMap(m); toast('파일을 열었어요');
 });
@@ -657,7 +662,7 @@ Sync.onRemote = (m, fromOther) => {
   if (cur && cur.id === m.id) {
     if (!fromOther || busyTyping() || present || m.updated <= (cur.updated || 0)) return;
     if (saveT) return;   // 이 기기에서 막 고친 것이 아직 저장 전이면 이 기기 것을 남긴다
-    cur.title = m.title; cur.layout = m.layout; cur.theme = m.theme; cur.updated = m.updated; cur.root = fixTree(m.root);
+    cur.title = m.title; cur.layout = m.layout; cur.theme = m.theme; cur.edge = m.edge; cur.updated = m.updated; cur.root = fixTree(m.root);
     if (selId && !findNode(cur.root, selId)) selId = null;
     syncSelects(); $('#title').value = cur.title || ''; refresh();
     toast('다른 기기에서 고친 내용을 불러왔어요');
