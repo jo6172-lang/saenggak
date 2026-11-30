@@ -81,6 +81,7 @@ function render() {
   stage.style.background = th.bg;
   applyView(); placeEditor(); updateButtons();
   if (panelOpen) fillPanel();
+  fillLineBar();
   $('#title').placeholder = (cur.root.text || '제목').split('\n')[0];
 }
 function applyView() { gView.setAttribute('transform', `translate(${view.tx},${view.ty}) scale(${view.k})`); }
@@ -335,7 +336,7 @@ function endPointer(e) {
   if (d.act === 'node') startEdit(d.id);
   else if (d.act === 'toggle') { if (editing) commit(); toggleFold(d.id); }
   else if (d.act === 'add') { if (editing) commit(); d.dir ? addDir(d.id, d.dir) : addChild(d.id); }
-  else if (d.act === 'line') { if (editing) commit(); selId = null; selLine = { id: d.id }; render(); toast('선을 골랐어요 · 「지우기」를 누르면 이 선이 없어져요'); }
+  else if (d.act === 'line') { if (editing) commit(); selId = null; selLine = { id: d.id }; render(); toast('아래에서 선 색을 고르거나 선을 지울 수 있어요'); }
   else if (d.act === 'link') toast('이 손잡이를 다른 칸까지 끌면 새 선이 생겨요');
   else if (d.act === 'resize') {
     // 손잡이를 두 번 누르면 자동 너비로
@@ -357,6 +358,21 @@ function endPointer(e) {
   }
 }
 let lastTap = null, lastResizeTap = 0;
+/* 고른 선의 색 막대: 자동(칸 색 따라감) + 테마 색 + 더 고를 색 */
+function fillLineBar() {
+  const l = selLine && (cur.links || []).find(x => x.id === selLine.id);
+  $('#lineBar').hidden = !l || !!present;
+  if (!l) return;
+  const colors = [...new Set([...theme().palette, ...EXTRA_COLORS, '#2b2a28'])];
+  $('#lineColors').innerHTML = `<button class="auto${l.color ? '' : ' on'}" data-lc="" title="자동 (칸 색)">자동</button>` +
+    colors.map(c => `<button data-lc="${c}" style="background:${c}" class="${l.color === c ? 'on' : ''}" title="${c}"></button>`).join('');
+}
+$('#lineColors').addEventListener('click', e => {
+  const b = e.target.closest('[data-lc]'), l = b && selLine && (cur.links || []).find(x => x.id === selLine.id); if (!l) return;
+  const v = b.dataset.lc; if ((l.color || '') === v) return;
+  pushUndo(); if (v) l.color = v; else delete l.color; render(); save();
+});
+$('#lineDel').onclick = () => delLine();
 function addLink(a, b) {
   cur.links = liveLinks();
   if (cur.links.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))) { render(); toast('두 칸 사이에 이미 선이 있어요'); return; }

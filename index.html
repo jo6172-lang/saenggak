@@ -30,7 +30,7 @@
     <div id="mapList" class="map-grid"></div>
     <p id="emptyMsg" class="muted" hidden>아직 만든 마인드맵이 없어요. 위에서 틀을 하나 골라 시작해 보세요.</p>
     <p class="muted foot" id="footNote">마인드맵은 이 기기 안에 저장돼요.</p>
-    <p class="muted foot" id="verNote">앱 판: 10 (11월 30일 · 선 직접 긋기)</p>
+    <p class="muted foot" id="verNote">앱 판: 11 (11월 30일 · 선 색 바꾸기)</p>
   </main>
 </section>
 
@@ -80,7 +80,7 @@
   </nav>
   <div class="hint">
     글자를 <b>누르면 바로 적어요</b> · <kbd>Enter</kbd> 다 적음 → 한 번 더 <kbd>Enter</kbd> 옆 가지 · <kbd>Tab</kbd> 아래 가지 ·
-    <kbd>Shift</kbd>+<kbd>Enter</kbd> 줄 바꿈 · <span class="h-tree">가지를 <b>끌어</b> 다른 가지 위에 놓으면 옮겨져요</span><span class="h-free"><b>＋ 생각</b>(또는 Enter 두 번)을 누를 때마다 「나」 둘레에 하나씩 — 몇 개든 · 고른 가지 둘레 <b>＋</b>(← → ↑ ↓)를 누르면 그쪽으로 가지가 뻗어요 · 가지를 <b>끌어 아무 데나</b> 놓아요 · 빈 곳 <b>두 번 누르기</b> = 그 자리에 새 생각 · 칸 오른쪽 아래 <b>●╱●</b>를 다른 칸까지 끌면 선이 생겨요 · 선을 누르고 「지우기」 = 선 지우기</span> · 고른 칸 <b>↔</b> 손잡이 끌기 = 칸 너비 · 빈 곳 끌기 = 화면 옮기기 · 휠 = 크게/작게
+    <kbd>Shift</kbd>+<kbd>Enter</kbd> 줄 바꿈 · <span class="h-tree">가지를 <b>끌어</b> 다른 가지 위에 놓으면 옮겨져요</span><span class="h-free"><b>＋ 생각</b>(또는 Enter 두 번)을 누를 때마다 「나」 둘레에 하나씩 — 몇 개든 · 고른 가지 둘레 <b>＋</b>(← → ↑ ↓)를 누르면 그쪽으로 가지가 뻗어요 · 가지를 <b>끌어 아무 데나</b> 놓아요 · 빈 곳 <b>두 번 누르기</b> = 그 자리에 새 생각 · 칸 오른쪽 아래 <b>●╱●</b>를 다른 칸까지 끌면 선이 생겨요 · 선을 누르면 <b>선 색</b>을 바꾸거나 지워요</span> · 고른 칸 <b>↔</b> 손잡이 끌기 = 칸 너비 · 빈 곳 끌기 = 화면 옮기기 · 휠 = 크게/작게
   </div>
 
   <div class="work">
@@ -88,6 +88,7 @@
       <svg id="svg" aria-label="마인드맵"><g id="view"><g id="gE"></g><g id="gN"></g><g id="gU"></g></g></svg>
       <textarea id="edit" rows="1" spellcheck="false" aria-label="가지 글"></textarea>
       <div id="ghost" hidden></div>
+      <div id="lineBar" hidden><b>선 색</b><div id="lineColors" class="swatches"></div><button id="lineDel">선 지우기</button></div>
       <div id="presentBar" hidden>
         <button id="pPrev">◀</button><span id="pCount"></span><button id="pNext">▶</button><button id="pEnd">끝내기</button>
       </div>

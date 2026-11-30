@@ -74,6 +74,12 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
 #ghost{position:absolute;pointer-events:none;background:var(--sel);color:#fff;padding:5px 10px;border-radius:8px;font-size:14px;opacity:.9;z-index:6;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #presentBar{position:absolute;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 10px;box-shadow:var(--shadow);z-index:7}
 #presentBar button{min-width:44px;min-height:44px;justify-content:center}
+/* 고른 선의 색 막대 */
+#lineBar{position:absolute;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 12px;box-shadow:var(--shadow);z-index:7;max-width:calc(100% - 24px)}
+#lineBar b{font-size:14px;white-space:nowrap}
+#lineBar .swatches{flex-wrap:wrap;justify-content:center}
+#lineBar[hidden]{display:none}
+@media (max-width:760px){#lineBar{bottom:calc(84px + env(safe-area-inset-bottom));flex-wrap:wrap;justify-content:center;width:calc(100% - 24px)}}
 #presentBar[hidden],#ghost[hidden],#outline[hidden],#stage[hidden]{display:none}
 #pCount{min-width:56px;text-align:center;font-size:14px}
 

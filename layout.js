@@ -409,13 +409,13 @@ function renderSVG(map, theme, opt = {}) {
       const a = byId[l.a], b = byId[l.b];
       if (!a || !b || !a._vis || !b._vis || !vis(a) || !vis(b)) continue;
       const dd = edgePath('free', a, b, null, map.edge);
-      E += `<path d="${dd}" fill="none" stroke="${a._color}" stroke-width="${manual ? 2.5 : 2.2}"${manual ? '' : ' stroke-dasharray="7 5"'} stroke-linecap="round" stroke-linejoin="round"${dim(a)}/>`;
+      E += `<path d="${dd}" fill="none" stroke="${l.color || a._color}" stroke-width="${manual ? 2.5 : 2.2}"${manual ? '' : ' stroke-dasharray="7 5"'} stroke-linecap="round" stroke-linejoin="round"${dim(a)}/>`;
       if (opt.ui) E += `<path d="${dd}" data-act="line" data-kind="link" data-id="${l.id}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="18" pointer-events="stroke" style="cursor:pointer"/>`;
     }
     if (opt.ui && opt.selLine) {
       // 고른 선: 파랗게 표시 (지우기 = 선 지우기)
       const l = (map.links || []).find(x => x.id === opt.selLine.id), a = l && byId[l.a], b = l && byId[l.b];
-      if (a && b && a._vis && b._vis) U += `<path d="${edgePath('free', a, b, null, map.edge)}" fill="none" stroke="${opt.sel}" stroke-opacity="0.4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
+      if (a && b && a._vis && b._vis) U += `<path d="${edgePath('free', a, b, null, map.edge)}" fill="none" stroke="${opt.sel}" stroke-opacity="0.22" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
     }
     if (opt.ui && opt.linkDraft) {
       const a = byId[opt.linkDraft.from];
