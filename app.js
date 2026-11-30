@@ -30,7 +30,7 @@ const Store = {
 
 /* ================= 상태 ================= */
 let swUpdated = false;
-let selLine = null;             // 고른 선 {kind:'tree'|'link', id} (자유 캔버스에서만)
+let selLine = null;             // 고른 선 {id} — 칸끼리 그은 선 (자유 캔버스에서만)
 let cur = null;                 // 지금 연 마인드맵
 let selId = null, editing = null;
 let view = { tx: 0, ty: 0, k: 1 };
@@ -44,12 +44,12 @@ const stage = $('#stage'), ed = $('#edit');
 
 function toast(m) { const t = $('#toast'); t.textContent = m; t.style.opacity = 1; clearTimeout(t._t); t._t = setTimeout(() => (t.style.opacity = 0), 2000); }
 function fixTree(root) { const seen = new Set(); walk(root, n => { if (!n.id || seen.has(n.id)) n.id = newId(); seen.add(n.id); n.children = n.children || []; n.text = n.text ?? ''; }); return root; }
-const snap = () => JSON.stringify({ root: stripTemp(cur.root), layout: cur.layout, theme: cur.theme, edge: cur.edge, links: cur.links || [] });
+const snap = () => JSON.stringify({ root: stripTemp(cur.root), layout: cur.layout, theme: cur.theme, edge: cur.edge, lines: cur.lines, links: cur.links || [] });
 function pushUndo(s) { undoS.push(s ?? snap()); if (undoS.length > 200) undoS.shift(); redoS = []; }
-function restoreSnap(s) { const o = JSON.parse(s); cur.root = fixTree(o.root); cur.layout = o.layout; cur.theme = o.theme; cur.edge = o.edge; cur.links = o.links || []; selLine = null; if (selId && !findNode(cur.root, selId)) selId = null; syncSelects(); }
+function restoreSnap(s) { const o = JSON.parse(s); cur.root = fixTree(o.root); cur.layout = o.layout; cur.theme = o.theme; cur.edge = o.edge; cur.lines = o.lines; cur.links = o.links || []; selLine = null; if (selId && !findNode(cur.root, selId)) selId = null; syncSelects(); }
 
 /* ================= 저장 ================= */
-const record = () => ({ id: cur.id, title: cur.title, layout: cur.layout, theme: cur.theme, edge: cur.edge, links: liveLinks(), created: cur.created, updated: cur.updated, root: stripTemp(cur.root) });
+const record = () => ({ id: cur.id, title: cur.title, layout: cur.layout, theme: cur.theme, edge: cur.edge, lines: cur.lines, links: liveLinks(), created: cur.created, updated: cur.updated, root: stripTemp(cur.root) });
 /* 지워진 칸에 걸린 선은 빼고 저장 */
 function liveLinks() { if (!cur.links || !cur.links.length) return []; const ids = new Set(); walk(cur.root, n => ids.add(n.id)); return cur.links.filter(l => ids.has(l.a) && ids.has(l.b)); }
 function showSaved() {
@@ -240,7 +240,7 @@ svg.addEventListener('pointerdown', e => {
     down = null; drag = null; $('#ghost').hidden = true; return;
   }
   const t = e.target.closest('[data-act]');
-  down = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, act: t && t.dataset.act, id: t && t.dataset.id, dir: t && t.dataset.dir, kind: t && t.dataset.kind, i: t ? +t.dataset.i : NaN, moved: false };
+  down = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, act: t && t.dataset.act, id: t && t.dataset.id, dir: t && t.dataset.dir, moved: false };
   try { svg.setPointerCapture(e.pointerId); } catch (_) {}
 });
 svg.addEventListener('pointermove', e => {
@@ -256,13 +256,7 @@ svg.addEventListener('pointermove', e => {
   const dx = e.clientX - down.x, dy = e.clientY - down.y;
   if (!down.moved && Math.hypot(dx, dy) > 6) {
     down.moved = true;
-    if ((down.act === 'bend' || down.act === 'bendadd') && !present) {
-      // 선 위 점 끌기: 꺾는 점을 옮기거나(bend) 점 사이에서 새로 만든다(bendadd)
-      if (editing) commit();
-      const bs = lineBends({ kind: down.kind, id: down.id }, true);
-      if (bs) { pushUndo(); let i = down.i; if (down.act === 'bendadd') { const p = toMap(down.x, down.y); bs.splice(i, 0, [Math.round(p.x), Math.round(p.y)]); }
-        drag = { bend: true, bs, i }; }
-    } else if (down.act === 'link' && !present) {
+    if (down.act === 'link' && !present) {
       // 새 선 긋기: 손잡이에서 다른 칸까지 끈다
       if (editing) commit();
       const p = toMap(down.x, down.y); drag = { link: true, from: down.id, target: null, draft: { from: down.id, x: p.x, y: p.y } };
@@ -277,17 +271,12 @@ svg.addEventListener('pointermove', e => {
       if (f && cur.layout === 'free') {
         // 자유 캔버스: 가지(와 그 아래 가지들)를 손가락·마우스를 따라 그대로 옮긴다
         pushUndo(); const orig = []; walk(f.n, m => { if (typeof m.fx === 'number') orig.push([m, m.fx, m.fy]); });
-        const inSub = new Set(); walk(f.n, m => inSub.add(m.id)); const obends = [];
-        walk(f.n, m => { if (m !== f.n && m.bends) obends.push([m.bends, m.bends.map(p => p.slice())]); });
-        for (const l of cur.links || []) if (l.bends && inSub.has(l.a) && inSub.has(l.b)) obends.push([l.bends, l.bends.map(p => p.slice())]);
-        drag = { id: down.id, node: f.n, target: null, free: true, start: toMap(down.x, down.y), orig, obends };
+        drag = { id: down.id, node: f.n, target: null, free: true, start: toMap(down.x, down.y), orig };
       } else if (f) { drag = { id: down.id, node: f.n, target: null }; const g = $('#ghost'); g.textContent = f.n.text || '(빈 가지)'; g.hidden = false; }
     } else svg.classList.add('panning');
   }
   if (!down.moved) return;
-  if (drag && drag.bend) {
-    const p = toMap(e.clientX, e.clientY); drag.bs[drag.i] = [Math.round(p.x), Math.round(p.y)]; render();
-  } else if (drag && drag.link) {
+  if (drag && drag.link) {
     const p = toMap(e.clientX, e.clientY); drag.draft.x = p.x; drag.draft.y = p.y;
     const hit = nodeAt(p.x, p.y); drag.target = hit && hit.id !== drag.from ? hit.id : null; render();
   } else if (drag && drag.resize) {
@@ -299,7 +288,6 @@ svg.addEventListener('pointermove', e => {
   } else if (drag && drag.free) {
     const p = toMap(e.clientX, e.clientY), mx = p.x - drag.start.x, my = p.y - drag.start.y;
     for (const [m, x0, y0] of drag.orig) { m.fx = Math.round(x0 + mx); m.fy = Math.round(y0 + my); }
-    for (const [bs, o] of drag.obends || []) o.forEach((q, i) => { bs[i] = [Math.round(q[0] + mx), Math.round(q[1] + my)]; });
     const hit = nodeAt(p.x, p.y, drag.node); drag.target = hit ? hit.id : null;
     render();
   } else if (drag) {
@@ -318,7 +306,6 @@ function endPointer(e) {
   if (drag) {
     const dr = drag; drag = null; $('#ghost').hidden = true;
     if (dr.resize) { selId = dr.node.id; render(); save(); return; }
-    if (dr.bend) { render(); save(); return; }
     if (dr.link) {
       if (dr.target) addLink(dr.from, dr.target);
       else { render(); toast('선을 이을 칸 위에서 놓아 주세요'); }
@@ -348,13 +335,7 @@ function endPointer(e) {
   if (d.act === 'node') startEdit(d.id);
   else if (d.act === 'toggle') { if (editing) commit(); toggleFold(d.id); }
   else if (d.act === 'add') { if (editing) commit(); d.dir ? addDir(d.id, d.dir) : addChild(d.id); }
-  else if (d.act === 'line') { if (editing) commit(); selId = null; selLine = { kind: d.kind, id: d.id }; render(); toast('선 위 점을 끌면 선이 꺾여요 · 지우기 = ' + (d.kind === 'link' ? '선 지우기' : '선 펴기')); }
-  else if (d.act === 'bendadd') { const bs = lineBends({ kind: d.kind, id: d.id }, true); if (bs) { pushUndo(); const p = toMap(d.x, d.y); bs.splice(d.i, 0, [Math.round(p.x), Math.round(p.y)]); render(); save(); } }
-  else if (d.act === 'bend') {
-    const now = Date.now();
-    if (lastBendTap && now - lastBendTap.t < 450 && lastBendTap.i === d.i) { lastBendTap = null; const bs = lineBends({ kind: d.kind, id: d.id }); if (bs) { pushUndo(); bs.splice(d.i, 1); render(); save(); } }
-    else lastBendTap = { t: now, i: d.i };
-  }
+  else if (d.act === 'line') { if (editing) commit(); selId = null; selLine = { id: d.id }; render(); toast('선을 골랐어요 · 「지우기」를 누르면 이 선이 없어져요'); }
   else if (d.act === 'link') toast('이 손잡이를 다른 칸까지 끌면 새 선이 생겨요');
   else if (d.act === 'resize') {
     // 손잡이를 두 번 누르면 자동 너비로
@@ -375,25 +356,16 @@ function endPointer(e) {
     selId = null; selLine = null; render();
   }
 }
-let lastTap = null, lastResizeTap = 0, lastBendTap = null;
-/* 고른 선의 꺾는 점 목록 (make=true 면 없을 때 만든다) */
-function lineBends(sl, make) {
-  if (!sl) return null;
-  if (sl.kind === 'tree') { const f = findNode(cur.root, sl.id); if (!f || !f.p) return null; if (!f.n.bends && make) f.n.bends = []; return f.n.bends || null; }
-  const l = (cur.links || []).find(x => x.id === sl.id); if (!l) return null; if (!l.bends && make) l.bends = []; return l.bends || null;
-}
+let lastTap = null, lastResizeTap = 0;
 function addLink(a, b) {
   cur.links = liveLinks();
   if (cur.links.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))) { render(); toast('두 칸 사이에 이미 선이 있어요'); return; }
   pushUndo(); const l = { id: 'k' + newId(), a, b }; cur.links.push(l);
-  selId = null; selLine = { kind: 'link', id: l.id }; render(); save(); toast('선을 그었어요. 선 위 점을 끌면 꺾여요');
+  selId = a; render(); save(); toast('선을 그었어요');   // 같은 칸에서 바로 또 그을 수 있게 그 칸을 골라 둔다
 }
 function delLine() {
   const sl = selLine; if (!sl) return;
-  if (sl.kind === 'link') { pushUndo(); cur.links = (cur.links || []).filter(l => l.id !== sl.id); selLine = null; render(); save(); toast('선을 지웠어요'); return; }
-  const f = findNode(cur.root, sl.id);
-  if (f && f.n.bends && f.n.bends.length) { pushUndo(); delete f.n.bends; render(); save(); toast('선을 원래대로 폈어요'); }
-  else toast('가지를 잇는 선은 가지를 지우면 함께 없어져요');
+  pushUndo(); cur.links = (cur.links || []).filter(l => l.id !== sl.id); selLine = null; render(); save(); toast('선을 지웠어요');
 }
 /* 칸 너비를 tw 로 정한다 (자유 캔버스에선 왼쪽 끝을 그대로 둔다) */
 function setWidth(id, tw) {
@@ -693,7 +665,7 @@ window.addEventListener('popstate', () => { if (!$('#editor').hidden) goHome(tru
 /* ================= 첫 화면 ================= */
 function templateMap(t) {
   return { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: t.name === '빈 마인드맵' ? '' : t.name,
-           layout: t.layout, theme: t.theme, created: Date.now(), updated: Date.now(), root: fixTree(mdToTree(t.md, mk)) };
+           layout: t.layout, theme: t.theme, ...(t.lines ? { lines: t.lines, links: [] } : {}), created: Date.now(), updated: Date.now(), root: fixTree(mdToTree(t.md, mk)) };
 }
 function thumb(map) {
   try { return standaloneSVG(cloneMap(map), THEMES[map.theme] || THEMES.bright, '100%', '100%'); }
@@ -731,7 +703,7 @@ $('#hOpen').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   const txt = await file.text(); let m;
   try { const j = JSON.parse(txt); const r = j.root || j; if (typeof r.text !== 'string') throw 0;
-        m = { id: 'm' + Date.now().toString(36), title: j.title || '', layout: LAYOUTS[j.layout] ? j.layout : 'mind', theme: THEMES[j.theme] ? j.theme : 'bright', edge: EDGES[j.edge] ? j.edge : undefined, links: Array.isArray(j.links) ? j.links : [], root: fixTree(r) }; }
+        m = { id: 'm' + Date.now().toString(36), title: j.title || '', layout: LAYOUTS[j.layout] ? j.layout : 'mind', theme: THEMES[j.theme] ? j.theme : 'bright', edge: EDGES[j.edge] ? j.edge : undefined, lines: j.lines === 'manual' ? 'manual' : undefined, links: Array.isArray(j.links) ? j.links : [], root: fixTree(r) }; }
   catch (_) { m = { id: 'm' + Date.now().toString(36), title: file.name.replace(/\.[^.]+$/, ''), layout: 'mind', theme: 'bright', root: fixTree(mdToTree(txt, mk)) }; }
   m.created = m.updated = Date.now(); await Store.put(m); Sync.push(m, true); openMap(m); toast('파일을 열었어요');
 });
@@ -764,7 +736,7 @@ Sync.onRemote = (m, fromOther) => {
   if (cur && cur.id === m.id) {
     if (!fromOther || busyTyping() || present || m.updated <= (cur.updated || 0)) return;
     if (saveT) return;   // 이 기기에서 막 고친 것이 아직 저장 전이면 이 기기 것을 남긴다
-    cur.title = m.title; cur.layout = m.layout; cur.theme = m.theme; cur.edge = m.edge; cur.links = m.links || []; selLine = null; cur.updated = m.updated; cur.root = fixTree(m.root);
+    cur.title = m.title; cur.layout = m.layout; cur.theme = m.theme; cur.edge = m.edge; cur.lines = m.lines; cur.links = m.links || []; selLine = null; cur.updated = m.updated; cur.root = fixTree(m.root);
     if (selId && !findNode(cur.root, selId)) selId = null;
     syncSelects(); $('#title').value = cur.title || ''; refresh();
     toast('다른 기기에서 고친 내용을 불러왔어요');

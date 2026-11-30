@@ -302,22 +302,6 @@ function foldPoint(layout, n) {
   return { x: side > 0 ? n._x + n._w + 9 : n._x - 9, y: anchorY(n), dx: side, dy: 0 };
 }
 
-/* ---------- 자유 캔버스: 손으로 그린 선 ---------- */
-/* 칸 가운데에서 (px,py) 쪽으로 그은 선이 칸 테두리와 만나는 점 */
-function clipRect(n, px, py) {
-  const cx = n._x + n._w / 2, cy = n._y + n._h / 2, dx = px - cx, dy = py - cy;
-  if (!dx && !dy) return [cx, cy];
-  const t = Math.min(dx ? (n._w / 2) / Math.abs(dx) : 1e9, dy ? (n._h / 2) / Math.abs(dy) : 1e9);
-  return t >= 1 ? [px, py] : [cx + dx * t, cy + dy * t];
-}
-/* a 칸 → 꺾는 점들 → b 칸 : 양 끝은 칸 테두리에 붙인다 */
-function linePts(a, bends, b) {
-  const bs = bends || [], c = n => [n._x + n._w / 2, n._y + n._h / 2];
-  const s = clipRect(a, ...(bs.length ? bs[0] : c(b))), e = clipRect(b, ...(bs.length ? bs[bs.length - 1] : c(a)));
-  return [s, ...bs, e];
-}
-const ptsPath = pts => 'M' + pts.map(p => `${Math.round(p[0] * 10) / 10},${Math.round(p[1] * 10) / 10}`).join(' L');
-
 /* ---------- SVG 그리기 ---------- */
 const escX = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -329,15 +313,14 @@ function renderSVG(map, theme, opt = {}) {
   if (opt.focusId) { const f = findNode(root, opt.focusId); if (f) { focusSet = new Set(); walk(f.n, m => focusSet.add(m.id)); let cur = findNode(root, opt.focusId); while (cur && cur.p) { focusSet.add(cur.p.id); cur = findNode(root, cur.p.id); } } }
   const dim = n => (focusSet && !focusSet.has(n.id) ? ' opacity="0.18"' : '');
   let E = '', N = '', U = '';
+  const manual = layout === 'free' && map.lines === 'manual';
   const visit = (n) => {
     const k = shown(n);
     k.forEach((c, i) => {
       if (vis(c)) {
         const w = c._d === 1 ? (layout === 'timeline' ? 3.5 : 3) : 2;
-        const hand = layout === 'free' && c.bends && c.bends.length;
-        const dd = hand ? ptsPath(linePts(n, c.bends, c)) : edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || map.edge);
-        E += `<path d="${dd}" fill="none" stroke="${c._color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dim(c)}/>`;
-        if (layout === 'free' && opt.ui) E += `<path d="${dd}" data-act="line" data-kind="tree" data-id="${c.id}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="18" pointer-events="stroke" style="cursor:pointer"/>`;
+        // 「선 직접 긋기」로 시작한 지도는 가지 사이 선을 그리지 않는다 (칸만)
+        if (!manual) E += `<path d="${edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || map.edge)}" fill="none" stroke="${c._color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dim(c)}/>`;
       }
       visit(c);
     });
@@ -420,31 +403,19 @@ function renderSVG(map, theme, opt = {}) {
     }
   });
   if (layout === 'free') {
-    // 사용자가 칸끼리 새로 그은 선 (점선)
+    // 사용자가 칸끼리 그은 선 (「선 직접 긋기」 지도에선 실선, 보통 지도에선 점선)
     const byId = {}; walk(root, n => { byId[n.id] = n; });
     for (const l of map.links || []) {
       const a = byId[l.a], b = byId[l.b];
       if (!a || !b || !a._vis || !b._vis || !vis(a) || !vis(b)) continue;
-      const dd = ptsPath(linePts(a, l.bends, b));
-      E += `<path d="${dd}" fill="none" stroke="${a._color}" stroke-width="2.2" stroke-dasharray="7 5" stroke-linecap="round" stroke-linejoin="round"${dim(a)}/>`;
+      const dd = edgePath('free', a, b, null, map.edge);
+      E += `<path d="${dd}" fill="none" stroke="${a._color}" stroke-width="${manual ? 2.5 : 2.2}"${manual ? '' : ' stroke-dasharray="7 5"'} stroke-linecap="round" stroke-linejoin="round"${dim(a)}/>`;
       if (opt.ui) E += `<path d="${dd}" data-act="line" data-kind="link" data-id="${l.id}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="18" pointer-events="stroke" style="cursor:pointer"/>`;
     }
     if (opt.ui && opt.selLine) {
-      // 고른 선: 꺾는 점(끌어 옮김, 두 번 누르면 없앰) + 점 사이 작은 점(끌면 새 꺾는 점)
-      const sl = opt.selLine; let a, b, bends;
-      if (sl.kind === 'tree') { const f = findNode(root, sl.id); if (f && f.p) { a = f.p; b = f.n; bends = f.n.bends || []; } }
-      else { const l = (map.links || []).find(x => x.id === sl.id); if (l) { a = byId[l.a]; b = byId[l.b]; bends = l.bends || []; } }
-      if (a && b && a._vis && b._vis) {
-        const pts = linePts(a, bends, b);
-        U += `<path d="${ptsPath(pts)}" fill="none" stroke="${opt.sel}" stroke-opacity="0.35" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
-          U += `<g data-act="bendadd" data-kind="${sl.kind}" data-id="${sl.id}" data-i="${i}" style="cursor:move"><title>끌면 선이 꺾여요</title><circle cx="${mx}" cy="${my}" r="15" fill="#000" fill-opacity="0"/><circle cx="${mx}" cy="${my}" r="7" fill="${opt.sel}" fill-opacity="0.55" stroke="#fff" stroke-width="1.5"/></g>`;
-        }
-        bends.forEach((p, i) => {
-          U += `<g data-act="bend" data-kind="${sl.kind}" data-id="${sl.id}" data-i="${i}" style="cursor:move"><title>끌어 옮기기 · 두 번 누르면 이 꺾임을 없애요</title><circle cx="${p[0]}" cy="${p[1]}" r="16" fill="#000" fill-opacity="0"/><circle cx="${p[0]}" cy="${p[1]}" r="10" fill="#fff" stroke="${opt.sel}" stroke-width="3"/></g>`;
-        });
-      }
+      // 고른 선: 파랗게 표시 (지우기 = 선 지우기)
+      const l = (map.links || []).find(x => x.id === opt.selLine.id), a = l && byId[l.a], b = l && byId[l.b];
+      if (a && b && a._vis && b._vis) U += `<path d="${edgePath('free', a, b, null, map.edge)}" fill="none" stroke="${opt.sel}" stroke-opacity="0.4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
     }
     if (opt.ui && opt.linkDraft) {
       const a = byId[opt.linkDraft.from];
@@ -464,9 +435,7 @@ function mapBounds(map, visible) {
   walk(map.root, n => {
     if (!n._vis || (visible && !visible.has(n.id))) return;
     x1 = Math.min(x1, n._x); y1 = Math.min(y1, n._y); x2 = Math.max(x2, n._x + n._w); y2 = Math.max(y2, n._y + n._h);
-    if (map.layout === 'free' && n.bends) for (const p of n.bends) { x1 = Math.min(x1, p[0]); y1 = Math.min(y1, p[1]); x2 = Math.max(x2, p[0]); y2 = Math.max(y2, p[1]); }
   });
-  if (map.layout === 'free' && !visible) for (const l of map.links || []) for (const p of l.bends || []) { x1 = Math.min(x1, p[0]); y1 = Math.min(y1, p[1]); x2 = Math.max(x2, p[0]); y2 = Math.max(y2, p[1]); }
   if (x1 > x2) return { x1: -100, y1: -50, x2: 100, y2: 50 };
   return { x1: x1 - 34, y1: y1 - 30, x2: x2 + 50, y2: y2 + 30 };
 }
