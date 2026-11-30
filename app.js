@@ -51,7 +51,17 @@ function restoreSnap(s) { const o = JSON.parse(s); cur.root = fixTree(o.root); c
 /* ================= 저장 ================= */
 const record = () => ({ id: cur.id, title: cur.title, layout: cur.layout, theme: cur.theme, edge: cur.edge, lines: cur.lines, links: liveLinks(), created: cur.created, updated: cur.updated, root: stripTemp(cur.root) });
 /* 지워진 칸에 걸린 선은 빼고 저장 */
-function liveLinks() { if (!cur.links || !cur.links.length) return []; const ids = new Set(); walk(cur.root, n => ids.add(n.id)); return cur.links.filter(l => ids.has(l.a) && ids.has(l.b)); }
+function liveLinks() {
+  if (!cur.links || !cur.links.length) return [];
+  const ids = new Set(); walk(cur.root, n => ids.add(n.id));
+  // 갈래 선은 나온 선(가지 선 또는 다른 선)이 살아 있어야 남는다
+  let keep = cur.links.filter(l => ids.has(l.b) && (l.src ? true : ids.has(l.a)));
+  for (let changed = true; changed;) {
+    const kid = new Set(keep.map(l => l.id)), next = keep.filter(l => !l.src || (l.src.k === 'tree' ? ids.has(l.src.id) : kid.has(l.src.id)));
+    changed = next.length !== keep.length; keep = next;
+  }
+  return keep;
+}
 function showSaved() {
   if (!Store.db) { $('#status').textContent = '저장 안 됨 (백업 파일로 저장하세요)'; return; }
   $('#status').textContent = Sync.user ? (Sync.online ? '☁ 저장·공유됨' : '저장됨 · 인터넷이 되면 공유') : '저장됨';
@@ -241,7 +251,7 @@ svg.addEventListener('pointerdown', e => {
     down = null; drag = null; $('#ghost').hidden = true; return;
   }
   const t = e.target.closest('[data-act]');
-  down = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, act: t && t.dataset.act, id: t && t.dataset.id, dir: t && t.dataset.dir, moved: false };
+  down = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, act: t && t.dataset.act, id: t && t.dataset.id, dir: t && t.dataset.dir, kind: t && t.dataset.kind, el: t, moved: false };
   try { svg.setPointerCapture(e.pointerId); } catch (_) {}
 });
 svg.addEventListener('pointermove', e => {
@@ -257,7 +267,12 @@ svg.addEventListener('pointermove', e => {
   const dx = e.clientX - down.x, dy = e.clientY - down.y;
   if (!down.moved && Math.hypot(dx, dy) > 6) {
     down.moved = true;
-    if (down.act === 'link' && !present) {
+    if (down.act === 'line' && !present && cur.layout === 'free' && down.el) {
+      // 선 위에서 끌기: 누른 자리에서 갈래 선이 나와 놓은 칸까지 (아래·위로 갔다가 옆으로 꺾임)
+      if (editing) commit();
+      const p = toMap(down.x, down.y), pts = pathPts(down.el.getAttribute('d')), t = nearestT(pts, p.x, p.y), sp = pointAt(pts, t);
+      drag = { link: true, from: null, src: { k: down.kind, id: down.id, t: Math.round(t * 1000) / 1000 }, target: null, draft: { from: null, sx: sp[0], sy: sp[1], x: p.x, y: p.y } };
+    } else if (down.act === 'link' && !present) {
       // 새 선 긋기: 손잡이에서 다른 칸까지 끈다
       if (editing) commit();
       const p = toMap(down.x, down.y); drag = { link: true, from: down.id, target: null, draft: { from: down.id, x: p.x, y: p.y } };
@@ -308,7 +323,8 @@ function endPointer(e) {
     const dr = drag; drag = null; $('#ghost').hidden = true;
     if (dr.resize) { selId = dr.node.id; render(); save(); return; }
     if (dr.link) {
-      if (dr.target) addLink(dr.from, dr.target);
+      if (dr.target && dr.src) addBranch(dr.src, dr.target);
+      else if (dr.target) addLink(dr.from, dr.target);
       else { render(); toast('선을 이을 칸 위에서 놓아 주세요'); }
       return;
     }
@@ -336,7 +352,8 @@ function endPointer(e) {
   if (d.act === 'node') startEdit(d.id);
   else if (d.act === 'toggle') { if (editing) commit(); toggleFold(d.id); }
   else if (d.act === 'add') { if (editing) commit(); d.dir ? addDir(d.id, d.dir) : addChild(d.id); }
-  else if (d.act === 'line') { if (editing) commit(); selId = null; selLine = { id: d.id }; render(); toast('아래에서 선 색을 고르거나 선을 지울 수 있어요'); }
+  else if (d.act === 'line' && d.kind === 'tree') toast('선 위를 누른 채 다른 칸까지 끌면 이 선에서 갈래 선이 나와요');
+  else if (d.act === 'line') { if (editing) commit(); selId = null; selLine = { id: d.id }; render(); toast('아래에서 선 색을 고르거나 지울 수 있어요 · 선 위를 끌면 갈래 선'); }
   else if (d.act === 'link') toast('이 손잡이를 다른 칸까지 끌면 새 선이 생겨요');
   else if (d.act === 'resize') {
     // 손잡이를 두 번 누르면 자동 너비로
@@ -373,6 +390,13 @@ $('#lineColors').addEventListener('click', e => {
   pushUndo(); if (v) l.color = v; else delete l.color; render(); save();
 });
 $('#lineDel').onclick = () => delLine();
+function addBranch(src, b) {
+  cur.links = liveLinks();
+  const s = src.k === 'tree' ? null : cur.links.find(l => l.id === src.id);
+  if (src.k === 'tree' ? src.id === b : (s && s.b === b)) { render(); toast('그 선이 이미 닿은 칸이에요'); return; }
+  pushUndo(); const l = { id: 'k' + newId(), src, b }; cur.links.push(l);
+  selId = null; selLine = { id: l.id }; render(); save(); toast('갈래 선을 그었어요 · 아래에서 색을 바꿀 수 있어요');
+}
 function addLink(a, b) {
   cur.links = liveLinks();
   if (cur.links.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))) { render(); toast('두 칸 사이에 이미 선이 있어요'); return; }

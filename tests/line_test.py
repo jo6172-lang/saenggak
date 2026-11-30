@@ -15,13 +15,13 @@ def check(name, ok):
         fails.append(name)
 
 
-SPT = """(s=>{const el=document.querySelector(s); if(!el) return null; if(el.tagName==='path'){const L=el.getTotalLength(),p=el.getPointAtLength(L/2),m=el.getScreenCTM();return [p.x*m.a+m.e,p.y*m.d+m.f]}
+SPT = """((s,f=0.5)=>{const el=document.querySelector(s); if(!el) return null; if(el.tagName==='path'){const L=el.getTotalLength(),p=el.getPointAtLength(L*f),m=el.getScreenCTM();return [p.x*m.a+m.e,p.y*m.d+m.f]}
   const b=el.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})"""
 VISIBLE_LINES = "document.querySelectorAll('#gE path:not([data-act])').length"
 
 
-def spt(pg, sel):
-    return pg.evaluate(SPT + "(" + repr(sel) + ")")
+def spt(pg, sel, f=0.5):
+    return pg.evaluate(SPT + "(" + repr(sel) + "," + str(f) + ")")
 
 
 def nid(pg, text):
@@ -112,8 +112,34 @@ with sync_playwright() as p:
     pg.keyboard.press("Delete"); pg.wait_for_timeout(150)
     check("선 고르고 Delete 키 → 선 지움", len(pg.evaluate("cur.links")) == 2)
     pg.keyboard.press("Control+z"); pg.wait_for_timeout(150)
+    # 선에서 갈래 선 (그림 21: 선 중간에서 아래로 내려가 꺾여 다른 칸으로)
+    nl = len(pg.evaluate("cur.links"))
+    src = pg.evaluate(f"cur.links.find(l=>l.a==={R!r}&&l.b==={G!r}).id")
+    sx, sy = spt(pg, f'#gE [data-act=line][data-id="{src}"]'); tx, ty = spt(pg, f'#gN [data-act=node][data-id="{U}"]')
+    mdrag(pg, sx, sy, tx - sx, ty - sy)
+    L = pg.evaluate("cur.links"); br = L[-1] if L else {}
+    check("선 위를 누른 채 칸까지 끌면 갈래 선이 생김", len(L) == nl + 1 and br.get("src", {}).get("id") == src and br.get("b") == U)
+    bd = pg.get_attribute(f'#gE [data-act=line][data-id="{br["id"]}"]', "d")
+    check("갈래 선은 세로로 갔다가 꺾여 칸에 닿음 (V·H)", bd is not None and " V" in bd and "C" not in bd)
+    on = pg.evaluate(f"""(()=>{{const s=pathPts(document.querySelector('#gE [data-act=line][data-id="{src}"]').getAttribute('d'));const b=pathPts({bd!r})[0];return Math.min(...s.map((p,i)=>i?(()=>{{const a=s[i-1],dx=p[0]-a[0],dy=p[1]-a[1],k=Math.max(0,Math.min(1,((b[0]-a[0])*dx+(b[1]-a[1])*dy)/((dx*dx+dy*dy)||1)));return Math.hypot(a[0]+dx*k-b[0],a[1]+dy*k-b[1])}})():1e9))}})()""")
+    check("갈래 선은 원래 선 위에서 시작함", on < 2)
+    pg.screenshot(path=O + "/branch.png")
+    pg.click('#lineColors [data-lc="#2f9e44"]'); pg.wait_for_timeout(150)
+    check("갈래 선도 색을 바꿀 수 있음", pg.evaluate("cur.links[cur.links.length-1].color") == "#2f9e44")
+    gx, gy = spt(pg, f'#gN [data-act=node][data-id="{G}"]'); mdrag(pg, gx, gy, 0, -80)
+    bd2 = pg.get_attribute(f'#gE [data-act=line][data-id="{br["id"]}"]', "d")
+    check("칸을 옮기면 갈래 선 시작점도 선을 따라 움직임", bd2 is not None and bd2 != bd)
+    pg.keyboard.press("Control+z"); pg.wait_for_timeout(150)
+    bx2, by2 = spt(pg, f'#gE [data-act=line][data-id="{br["id"]}"]'); kx, ky = spt(pg, f'#gN [data-act=node][data-id="{B}"]')
+    mdrag(pg, bx2, by2, kx - bx2, ky - by2)
+    check("갈래 선에서 또 갈래 선", pg.evaluate("cur.links[cur.links.length-1].src && cur.links[cur.links.length-1].src.id") == br["id"])
+    n_before = pg.evaluate(VISIBLE_LINES)
+    pg.evaluate(f"selId=null; selLine={{id:{src!r}}}; render()"); pg.wait_for_timeout(150); pg.click("#lineDel"); pg.wait_for_timeout(200)
+    check("원래 선을 지우면 거기서 나온 갈래 선도 함께 사라짐", pg.evaluate(VISIBLE_LINES) == n_before - 3)
+    pg.keyboard.press("Control+z"); pg.wait_for_timeout(200)
+    check("되돌리기 → 갈래 선까지 모두 돌아옴", pg.evaluate(VISIBLE_LINES) == n_before)
     ax, ay = spt(pg, f'#gN [data-act=node][data-id="{G}"]'); mdrag(pg, ax, ay, 0, 90)
-    check("칸을 옮기면 선이 따라감", pg.evaluate(VISIBLE_LINES) == 3)
+    check("칸을 옮기면 선이 따라감", pg.evaluate(VISIBLE_LINES) == n_before)
     pg.evaluate(f"(()=>{{const f=findNode(cur.root,{U!r});f.p.children.splice(f.p.children.indexOf(f.n),1);render();save()}})()"); pg.wait_for_timeout(200)
     check("칸을 지우면 그 칸에 걸린 선도 안 그려짐", pg.evaluate(VISIBLE_LINES) == 2)
     pg.keyboard.press("Control+z"); pg.wait_for_timeout(1600)
@@ -125,7 +151,13 @@ with sync_playwright() as p:
     for w in ["가", "나나"]:
         pg.evaluate("selId = cur.root.id; render()"); pg.click("#tSpoke"); pg.keyboard.type(w); pg.keyboard.press("Enter"); pg.wait_for_timeout(150)
     check("보통 「나로 시작」은 가지 선이 그대로 그려짐", pg.evaluate("cur.lines") is None and pg.evaluate(VISIBLE_LINES) == 2)
-    check("보통 「나로 시작」 가지 선은 눌러도 꺾기 없음", pg.locator("#gE [data-act=line]").count() == 0)
+    check("보통 「나로 시작」 가지 선에 꺾기 점 없음", pg.locator("#gU [data-act=bend], #gU [data-act=bendadd]").count() == 0)
+    t1 = nid(pg, "가"); t2 = nid(pg, "나나")
+    sx, sy = spt(pg, f'#gE [data-act=line][data-kind=tree][data-id="{t1}"]'); tx, ty = spt(pg, f'#gN [data-act=node][data-id="{t2}"]')
+    mdrag(pg, sx, sy, tx - sx, ty - sy)
+    L = pg.evaluate("cur.links")
+    check("보통 「나로 시작」에서도 가지 선에서 갈래 선", len(L) == 1 and L[0]["src"]["k"] == "tree" and L[0]["b"] == t2)
+    pg.screenshot(path=O + "/branch_tree.png")
     # 휴대폰
     ph = b.new_context(viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True).new_page()
     ph.on("pageerror", lambda e: errs.append(str(e)))
@@ -133,7 +165,11 @@ with sync_playwright() as p:
     check("휴대폰: 칸만 생김", ph.evaluate(VISIBLE_LINES) == 0)
     link(ph, ph.evaluate("cur.root.id"), nid(ph, "목표"), touch=True)
     check("휴대폰 손가락으로 선 긋기", len(ph.evaluate("cur.links")) == 1 and ph.evaluate(VISIBLE_LINES) == 1)
-    lid2 = ph.evaluate("cur.links[0].id"); x, y = spt(ph, f'#gE [data-act=line][data-id="{lid2}"]'); ph.touchscreen.tap(x, y); ph.wait_for_timeout(250)
+    l0 = ph.evaluate("cur.links[0].id"); sx, sy = spt(ph, f'#gE [data-act=line][data-id="{l0}"]'); tx, ty = spt(ph, f'#gN [data-act=node][data-id="{nid(ph, "사용자")}"]')
+    mdrag(ph, sx, sy, tx - sx, ty - sy, touch=True)
+    check("휴대폰 손가락으로 선에서 갈래 선", len(ph.evaluate("cur.links")) == 2 and ph.evaluate("!!cur.links[1].src"))
+    ph.evaluate("selLine=null; selId=null; render()")
+    lid2 = ph.evaluate("cur.links[0].id"); x, y = spt(ph, f'#gE [data-act=line][data-id="{lid2}"]', 0.2); ph.touchscreen.tap(x, y); ph.wait_for_timeout(250)
     ph.locator('#lineColors [data-lc="#e03131"]').tap(); ph.wait_for_timeout(200)
     bb = ph.locator("#lineBar").bounding_box()
     check("휴대폰: 선 색 막대가 아래 단추줄 위에 보이고 색이 바뀜", ph.evaluate("cur.links[0].color") == "#e03131" and bb and bb["y"] + bb["height"] < 740)

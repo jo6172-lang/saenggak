@@ -302,6 +302,55 @@ function foldPoint(layout, n) {
   return { x: side > 0 ? n._x + n._w + 9 : n._x - 9, y: anchorY(n), dx: side, dy: 0 };
 }
 
+/* ---------- 선 위의 점 (갈래 선용) ---------- */
+/* 이 앱이 만드는 선 글(M·L·H·V·C)을 점 목록으로 바꾼다. 곡선은 잘게 나눈다 */
+function pathPts(d) {
+  const pts = []; let x = 0, y = 0;
+  for (const m of String(d).matchAll(/([MLHVC])([^MLHVC]*)/g)) {
+    const v = (m[2].match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
+    if (m[1] === 'M' || m[1] === 'L') { x = v[0]; y = v[1]; }
+    else if (m[1] === 'H') x = v[0];
+    else if (m[1] === 'V') y = v[0];
+    else if (m[1] === 'C') {
+      const [x1, y1, x2, y2, x3, y3] = v;
+      for (let i = 1; i <= 16; i++) { const t = i / 16, u = 1 - t;
+        pts.push([u * u * u * x + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, u * u * u * y + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3]); }
+      x = x3; y = y3; continue;
+    }
+    pts.push([x, y]);
+  }
+  return pts;
+}
+function ptsLen(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; }
+/* 선 길이의 t(0~1) 자리의 점 */
+function pointAt(pts, t) {
+  const L = ptsLen(pts) * Math.max(0, Math.min(1, t)); let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const s = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (acc + s >= L && s > 0) { const k = (L - acc) / s; return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k]; }
+    acc += s;
+  }
+  return pts[pts.length - 1] || [0, 0];
+}
+/* (x,y)에서 가장 가까운 선 위 자리 t(0~1) */
+function nearestT(pts, x, y) {
+  const L = ptsLen(pts) || 1; let best = 1e18, bt = 0.5, acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], dx = bx - ax, dy = by - ay, s2 = dx * dx + dy * dy, s = Math.sqrt(s2);
+    const k = s2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / s2)) : 0;
+    const d = Math.hypot(ax + dx * k - x, ay + dy * k - y);
+    if (d < best) { best = d; bt = (acc + s * k) / L; }
+    acc += s;
+  }
+  return bt;
+}
+/* 갈래 선: 선 위 점 P에서 세로로 내려(올라)가 칸 높이에서 옆으로 꺾어 칸에 닿는다 */
+function branchPath(P, b) {
+  const [px, py] = P, cy = b._y + b._h / 2;
+  if (px >= b._x && px <= b._x + b._w) return `M${px},${py} V${py < b._y ? b._y : b._y + b._h}`;
+  return `M${px},${py} V${cy} H${px < b._x ? b._x : b._x + b._w}`;
+}
+
 /* ---------- SVG 그리기 ---------- */
 const escX = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -314,13 +363,18 @@ function renderSVG(map, theme, opt = {}) {
   const dim = n => (focusSet && !focusSet.has(n.id) ? ' opacity="0.18"' : '');
   let E = '', N = '', U = '';
   const manual = layout === 'free' && map.lines === 'manual';
+  const TD = {};   // 자유 캔버스 가지 선 글 (갈래 선이 이 선에서 나갈 수 있다)
   const visit = (n) => {
     const k = shown(n);
     k.forEach((c, i) => {
       if (vis(c)) {
         const w = c._d === 1 ? (layout === 'timeline' ? 3.5 : 3) : 2;
         // 「선 직접 긋기」로 시작한 지도는 가지 사이 선을 그리지 않는다 (칸만)
-        if (!manual) E += `<path d="${edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || map.edge)}" fill="none" stroke="${c._color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dim(c)}/>`;
+        if (!manual) {
+          const dd = edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || map.edge);
+          E += `<path d="${dd}" fill="none" stroke="${c._color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dim(c)}/>`;
+          if (layout === 'free') { TD[c.id] = dd; if (opt.ui) E += `<path d="${dd}" data-act="line" data-kind="tree" data-id="${c.id}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="18" pointer-events="stroke" style="cursor:crosshair"/>`; }
+        }
       }
       visit(c);
     });
@@ -405,21 +459,35 @@ function renderSVG(map, theme, opt = {}) {
   if (layout === 'free') {
     // 사용자가 칸끼리 그은 선 (「선 직접 긋기」 지도에선 실선, 보통 지도에선 점선)
     const byId = {}; walk(root, n => { byId[n.id] = n; });
-    for (const l of map.links || []) {
-      const a = byId[l.a], b = byId[l.b];
-      if (!a || !b || !a._vis || !b._vis || !vis(a) || !vis(b)) continue;
-      const dd = edgePath('free', a, b, null, map.edge);
-      E += `<path d="${dd}" fill="none" stroke="${l.color || a._color}" stroke-width="${manual ? 2.5 : 2.2}"${manual ? '' : ' stroke-dasharray="7 5"'} stroke-linecap="round" stroke-linejoin="round"${dim(a)}/>`;
-      if (opt.ui) E += `<path d="${dd}" data-act="line" data-kind="link" data-id="${l.id}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="18" pointer-events="stroke" style="cursor:pointer"/>`;
+    // 선마다 글과 색을 구한다. 갈래 선(src)은 나온 선 위 자리에서 시작하므로 그 선을 먼저 구한다
+    const links = map.links || [], LD = {};
+    const solve = (l, seen) => {
+      if (l.id in LD) return LD[l.id];
+      if (seen.has(l.id)) return null; seen.add(l.id);
+      const b = byId[l.b]; let r = null;
+      if (b && b._vis && vis(b)) {
+        if (l.src) {
+          let sd = null, sc = null;
+          if (l.src.k === 'tree') { const s = byId[l.src.id]; if (s && TD[s.id]) { sd = TD[s.id]; sc = s._color; } }
+          else { const s = links.find(x => x.id === l.src.id), sr = s && solve(s, seen); if (sr) { sd = sr.d; sc = sr.c; } }
+          if (sd) r = { d: branchPath(pointAt(pathPts(sd), l.src.t), b), c: l.color || sc, dimN: b };
+        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: edgePath('free', a, b, null, map.edge), c: l.color || a._color, dimN: a }; }
+      }
+      return (LD[l.id] = r);
+    };
+    for (const l of links) {
+      const r = solve(l, new Set()); if (!r) continue;
+      E += `<path d="${r.d}" fill="none" stroke="${r.c}" stroke-width="${manual || l.src ? 2.5 : 2.2}"${manual || l.src ? '' : ' stroke-dasharray="7 5"'} stroke-linecap="round" stroke-linejoin="round"${dim(r.dimN)}/>`;
+      if (opt.ui) E += `<path d="${r.d}" data-act="line" data-kind="link" data-id="${l.id}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="18" pointer-events="stroke" style="cursor:pointer"/>`;
     }
-    if (opt.ui && opt.selLine) {
+    if (opt.ui && opt.selLine && LD[opt.selLine.id]) {
       // 고른 선: 파랗게 표시 (지우기 = 선 지우기)
-      const l = (map.links || []).find(x => x.id === opt.selLine.id), a = l && byId[l.a], b = l && byId[l.b];
-      if (a && b && a._vis && b._vis) U += `<path d="${edgePath('free', a, b, null, map.edge)}" fill="none" stroke="${opt.sel}" stroke-opacity="0.22" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
+      U += `<path d="${LD[opt.selLine.id].d}" fill="none" stroke="${opt.sel}" stroke-opacity="0.22" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
     }
     if (opt.ui && opt.linkDraft) {
-      const a = byId[opt.linkDraft.from];
-      if (a) U += `<path d="M${a._x + a._w / 2},${a._y + a._h / 2} L${opt.linkDraft.x},${opt.linkDraft.y}" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="7 5" fill="none" pointer-events="none"/>`;
+      const dr = opt.linkDraft, a = byId[dr.from];
+      if (dr.sx != null) U += `<circle cx="${dr.sx}" cy="${dr.sy}" r="5" fill="${opt.sel}" pointer-events="none"/><path d="M${dr.sx},${dr.sy} V${dr.y} H${dr.x}" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="7 5" fill="none" pointer-events="none"/>`;
+      else if (a) U += `<path d="M${a._x + a._w / 2},${a._y + a._h / 2} L${dr.x},${dr.y}" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="7 5" fill="none" pointer-events="none"/>`;
     }
   }
   if (layout === 'timeline' && shown(root).length) {
