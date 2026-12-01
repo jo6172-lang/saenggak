@@ -244,6 +244,21 @@ function doLayout(map, theme) {
   }
 }
 
+/* ---------- 예전(판 9)에 손으로 꺾어 둔 선: 저장된 점을 그대로 곧은 토막으로 잇는다 ---------- */
+function clipRect(n, px, py) {
+  const cx = n._x + n._w / 2, cy = n._y + n._h / 2, dx = px - cx, dy = py - cy;
+  if (!dx && !dy) return [cx, cy];
+  const t = Math.min(dx ? (n._w / 2) / Math.abs(dx) : 1e9, dy ? (n._h / 2) / Math.abs(dy) : 1e9);
+  return t >= 1 ? [px, py] : [cx + dx * t, cy + dy * t];
+}
+function linePts(a, bends, b) {
+  const bs = bends || [], c = n => [n._x + n._w / 2, n._y + n._h / 2];
+  const s = clipRect(a, ...(bs.length ? bs[0] : c(b))), e = clipRect(b, ...(bs.length ? bs[bs.length - 1] : c(a)));
+  return [s, ...bs, e];
+}
+const ptsPath = pts => 'M' + pts.map(p => `${Math.round(p[0] * 10) / 10},${Math.round(p[1] * 10) / 10}`).join(' L');
+const hasBends = x => Array.isArray(x.bends) && x.bends.length > 0;
+
 /* ---------- 잇는 선 ---------- */
 function edgePath(layout, p, c, prevSib, edge) {
   const cxm = n => n._x + n._w / 2, cym = n => n._y + n._h / 2;
@@ -371,7 +386,7 @@ function renderSVG(map, theme, opt = {}) {
         const w = c._d === 1 ? (layout === 'timeline' ? 3.5 : 3) : 2;
         // 「선 직접 긋기」로 시작한 지도는 가지 사이 선을 그리지 않는다 (칸만)
         if (!manual) {
-          const dd = edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || map.edge);
+          const dd = layout === 'free' && hasBends(c) ? ptsPath(linePts(n, c.bends, c)) : edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || map.edge);
           E += `<path d="${dd}" fill="none" stroke="${c._color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dim(c)}/>`;
           if (layout === 'free') { TD[c.id] = dd; if (opt.ui) E += `<path d="${dd}" data-act="line" data-kind="tree" data-id="${c.id}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="18" pointer-events="stroke" style="cursor:crosshair"/>`; }
         }
@@ -471,7 +486,7 @@ function renderSVG(map, theme, opt = {}) {
           if (l.src.k === 'tree') { const s = byId[l.src.id]; if (s && TD[s.id]) { sd = TD[s.id]; sc = s._color; } }
           else { const s = links.find(x => x.id === l.src.id), sr = s && solve(s, seen); if (sr) { sd = sr.d; sc = sr.c; } }
           if (sd) r = { d: branchPath(pointAt(pathPts(sd), l.src.t), b), c: l.color || sc, dimN: b };
-        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: edgePath('free', a, b, null, map.edge), c: l.color || a._color, dimN: a }; }
+        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, map.edge), c: l.color || a._color, dimN: a }; }
       }
       return (LD[l.id] = r);
     };
@@ -503,7 +518,9 @@ function mapBounds(map, visible) {
   walk(map.root, n => {
     if (!n._vis || (visible && !visible.has(n.id))) return;
     x1 = Math.min(x1, n._x); y1 = Math.min(y1, n._y); x2 = Math.max(x2, n._x + n._w); y2 = Math.max(y2, n._y + n._h);
+    if (map.layout === 'free' && Array.isArray(n.bends)) for (const [x, y] of n.bends) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
   });
+  if (map.layout === 'free') for (const l of map.links || []) if (Array.isArray(l.bends)) for (const [x, y] of l.bends) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
   if (x1 > x2) return { x1: -100, y1: -50, x2: 100, y2: 50 };
   return { x1: x1 - 34, y1: y1 - 30, x2: x2 + 50, y2: y2 + 30 };
 }

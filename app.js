@@ -287,7 +287,11 @@ svg.addEventListener('pointermove', e => {
       if (f && cur.layout === 'free') {
         // 자유 캔버스: 가지(와 그 아래 가지들)를 손가락·마우스를 따라 그대로 옮긴다
         pushUndo(); const orig = []; walk(f.n, m => { if (typeof m.fx === 'number') orig.push([m, m.fx, m.fy]); });
-        drag = { id: down.id, node: f.n, target: null, free: true, start: toMap(down.x, down.y), orig };
+        // 예전에 꺾어 둔 선의 점도 옮기는 가지 안의 것은 함께 따라온다
+        const inSub = new Set(); walk(f.n, m => inSub.add(m.id)); const obends = [];
+        walk(f.n, m => { if (m !== f.n && Array.isArray(m.bends)) obends.push([m.bends, m.bends.map(q => q.slice())]); });
+        for (const l of cur.links || []) if (Array.isArray(l.bends) && inSub.has(l.a) && inSub.has(l.b)) obends.push([l.bends, l.bends.map(q => q.slice())]);
+        drag = { id: down.id, node: f.n, target: null, free: true, start: toMap(down.x, down.y), orig, obends };
       } else if (f) { drag = { id: down.id, node: f.n, target: null }; const g = $('#ghost'); g.textContent = f.n.text || '(빈 가지)'; g.hidden = false; }
     } else svg.classList.add('panning');
   }
@@ -304,6 +308,7 @@ svg.addEventListener('pointermove', e => {
   } else if (drag && drag.free) {
     const p = toMap(e.clientX, e.clientY), mx = p.x - drag.start.x, my = p.y - drag.start.y;
     for (const [m, x0, y0] of drag.orig) { m.fx = Math.round(x0 + mx); m.fy = Math.round(y0 + my); }
+    for (const [bs, o] of drag.obends || []) o.forEach((q, i) => { bs[i] = [Math.round(q[0] + mx), Math.round(q[1] + my)]; });
     const hit = nodeAt(p.x, p.y, drag.node); drag.target = hit ? hit.id : null;
     render();
   } else if (drag) {
@@ -630,7 +635,12 @@ $('#panel').addEventListener('click', e => {
   if ('color' in b.dataset) setProp('color', b.dataset.color);
   else if ('shape' in b.dataset) setProp('shape', b.dataset.shape === 'auto' ? '' : b.dataset.shape);
   else if ('icon' in b.dataset) setProp('icon', b.dataset.icon);
-  else if ('edge' in b.dataset) setProp('edge', b.dataset.edge);
+  else if ('edge' in b.dataset) {
+    // 예전에 꺾어 둔 선이 있는 가지에서 연결선 모양을 고르면, 꺾은 모양 대신 고른 모양으로 그린다
+    const f = findNode(cur.root, selId);
+    if (f && Array.isArray(f.n.bends) && f.n.bends.length) { if (editing) commit(); pushUndo(); delete f.n.bends; if (b.dataset.edge) f.n.edge = b.dataset.edge; else delete f.n.edge; render(); save(); }
+    else setProp('edge', b.dataset.edge);
+  }
 });
 let noteSnap = null;
 $('#pNote').addEventListener('focus', () => { noteSnap = snap(); });
