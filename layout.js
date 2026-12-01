@@ -368,6 +368,59 @@ function branchPath(P, b) {
   return `M${px},${py} V${cy} H${px < b._x ? b._x : b._x + b._w}`;
 }
 
+/* ---------- 손 가는 대로 그은 선 ---------- */
+/* 저장 꼴: l.pts = 그린 길의 점들(그릴 때 지도 자리), l.p0 = 그릴 때 시작 기준점, l.p1 = 그릴 때 끝 칸 가운데.
+   칸이 옮겨지면 시작 쪽은 시작 기준이, 끝 쪽은 끝 칸이 움직인 만큼, 그 사이는 길이 비율대로 섞어 옮긴다. */
+function simplifyStroke(pts, tol) {
+  if (pts.length < 3) return pts.map(p => [Math.round(p[0]), Math.round(p[1])]);
+  const keep = new Array(pts.length).fill(false); keep[0] = keep[pts.length - 1] = true;
+  const st = [[0, pts.length - 1]];
+  while (st.length) {
+    const [i, j] = st.pop(), [ax, ay] = pts[i], [bx, by] = pts[j], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1;
+    let md = -1, mk = -1;
+    for (let k = i + 1; k < j; k++) { const d = Math.abs(dy * (pts[k][0] - ax) - dx * (pts[k][1] - ay)) / L; if (d > md) { md = d; mk = k; } }
+    if (md > tol) { keep[mk] = true; st.push([i, mk], [mk, j]); }
+  }
+  const out = pts.filter((_, i) => keep[i]).map(p => [Math.round(p[0]), Math.round(p[1])]);
+  return out.length > 300 ? simplifyStroke(pts, tol * 2) : out;
+}
+const inBox = (n, p, pad = 0) => p[0] >= n._x - pad && p[0] <= n._x + n._w + pad && p[1] >= n._y - pad && p[1] <= n._y + n._h + pad;
+const ctr = n => [n._x + n._w / 2, n._y + n._h / 2];
+/* start: 지금 시작 기준점, a: 시작 칸(갈래 선이면 null), b: 끝 칸 */
+function freePts(l, start, a, b) {
+  const src = l.pts, n = src.length, B = ctr(b);
+  const p0 = l.p0 || src[0], p1 = l.p1 || src[n - 1];
+  const da = [start[0] - p0[0], start[1] - p0[1]], db = [B[0] - p1[0], B[1] - p1[1]];
+  const cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(src[i][0] - src[i - 1][0], src[i][1] - src[i - 1][1]));
+  const T = cum[n - 1] || 1;
+  // 양 끝 가까운 곳은 제 칸을 더 꼭 따라가게 (부드러운 S자 비율)
+  let pts = src.map((p, i) => { const u = cum[i] / T, s = u * u * (3 - 2 * u); return [p[0] + da[0] * (1 - s) + db[0] * s, p[1] + da[1] * (1 - s) + db[1] * s]; });
+  let i0 = 0, i1 = pts.length - 1;
+  // 칸 안과 칸 바로 곁(손잡이 자리)의 점은 빼고, 칸 테두리에서 바로 이어 그린다
+  if (a) while (i0 < i1 && inBox(a, pts[i0], 18)) i0++;
+  while (i1 > i0 && inBox(b, pts[i1], 4)) i1--;
+  pts = pts.slice(i0, i1 + 1);
+  if (a && inBox(a, pts[0], 18)) return linePts(a, [], b);
+  if (inBox(b, pts[pts.length - 1], 4)) return a ? linePts(a, [], b) : [start, clipRect(b, ...start)];
+  const head = a ? clipRect(a, ...pts[0]) : start, tail = clipRect(b, ...pts[pts.length - 1]);
+  return [head, ...pts, tail];
+}
+/* 점들을 부드럽게 잇는 선 글 (Catmull-Rom → 3차 곡선 C) */
+function smoothPath(pts) {
+  const r = v => Math.round(v * 10) / 10;
+  // 거의 같은 자리의 점이 이어지면 곡선이 고리처럼 튀므로 뺀다
+  pts = pts.filter((p, i) => i === 0 || i === pts.length - 1 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1.5);
+  if (pts.length >= 3 && Math.hypot(pts[pts.length - 1][0] - pts[pts.length - 2][0], pts[pts.length - 1][1] - pts[pts.length - 2][1]) <= 1.5) pts.splice(pts.length - 2, 1);
+  if (pts.length < 3) return ptsPath(pts);
+  let d = `M${r(pts[0][0])},${r(pts[0][1])}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    d += ` C${r(p1[0] + (p2[0] - p0[0]) / 6)},${r(p1[1] + (p2[1] - p0[1]) / 6)} ${r(p2[0] - (p3[0] - p1[0]) / 6)},${r(p2[1] - (p3[1] - p1[1]) / 6)} ${r(p2[0])},${r(p2[1])}`;
+  }
+  return d;
+}
+const hasStroke = l => Array.isArray(l.pts) && l.pts.length >= 2;
+
 /* ---------- SVG 그리기 ---------- */
 const escX = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -487,8 +540,8 @@ function renderSVG(map, theme, opt = {}) {
           let sd = null, sc = null;
           if (l.src.k === 'tree') { const s = byId[l.src.id]; if (s && TD[s.id]) { sd = TD[s.id]; sc = s._color; } }
           else { const s = links.find(x => x.id === l.src.id), sr = s && solve(s, seen); if (sr) { sd = sr.d; sc = sr.c; } }
-          if (sd) r = { d: branchPath(pointAt(pathPts(sd), l.src.t), b), c: l.color || sc, dimN: b };
-        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, mapEdge(map)), c: l.color || a._color, dimN: a }; }
+          if (sd) { const P = pointAt(pathPts(sd), l.src.t); r = { d: hasStroke(l) ? smoothPath(freePts(l, P, null, b)) : branchPath(P, b), c: l.color || sc, dimN: b }; }
+        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: hasStroke(l) ? smoothPath(freePts(l, ctr(a), a, b)) : hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, mapEdge(map)), c: l.color || a._color, dimN: a }; }
       }
       return (LD[l.id] = r);
     };
@@ -503,7 +556,11 @@ function renderSVG(map, theme, opt = {}) {
     }
     if (opt.ui && opt.linkDraft) {
       const dr = opt.linkDraft, a = byId[dr.from];
-      if (dr.sx != null) U += `<circle cx="${dr.sx}" cy="${dr.sy}" r="5" fill="${opt.sel}" pointer-events="none"/><path d="M${dr.sx},${dr.sy} V${dr.y} H${dr.x}" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="7 5" fill="none" pointer-events="none"/>`;
+      if (dr.pts && dr.pts.length) {
+        // 손 가는 대로: 지금까지 그린 길을 그대로 보여 준다
+        if (dr.sx != null) U += `<circle cx="${dr.sx}" cy="${dr.sy}" r="5" fill="${opt.sel}" pointer-events="none"/>`;
+        U += `<path d="${ptsPath([...dr.pts, [dr.x, dr.y]])}" stroke="${opt.sel}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none" pointer-events="none"/>`;
+      } else if (dr.sx != null) U += `<circle cx="${dr.sx}" cy="${dr.sy}" r="5" fill="${opt.sel}" pointer-events="none"/><path d="M${dr.sx},${dr.sy} V${dr.y} H${dr.x}" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="7 5" fill="none" pointer-events="none"/>`;
       else if (a) U += `<path d="M${a._x + a._w / 2},${a._y + a._h / 2} L${dr.x},${dr.y}" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="7 5" fill="none" pointer-events="none"/>`;
     }
   }
@@ -522,7 +579,7 @@ function mapBounds(map, visible) {
     x1 = Math.min(x1, n._x); y1 = Math.min(y1, n._y); x2 = Math.max(x2, n._x + n._w); y2 = Math.max(y2, n._y + n._h);
     if (map.layout === 'free' && Array.isArray(n.bends)) for (const [x, y] of n.bends) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
   });
-  if (map.layout === 'free') for (const l of map.links || []) if (Array.isArray(l.bends)) for (const [x, y] of l.bends) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
+  if (map.layout === 'free') for (const l of map.links || []) for (const [x, y] of [...(Array.isArray(l.bends) ? l.bends : []), ...(Array.isArray(l.pts) ? l.pts : [])]) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y); }
   if (x1 > x2) return { x1: -100, y1: -50, x2: 100, y2: 50 };
   return { x1: x1 - 34, y1: y1 - 30, x2: x2 + 50, y2: y2 + 30 };
 }

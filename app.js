@@ -92,6 +92,8 @@ function render() {
   applyView(); placeEditor(); updateButtons();
   if (panelOpen) fillPanel();
   fillLineBar();
+  // 「선 직접 긋기」 지도에서 「선:」 칸은 예전에 그은(길이 저장 안 된) 선에만 쓰이므로, 그런 선이 없으면 숨긴다
+  $('#selEdge').style.display = cur.lines === 'manual' && !(cur.links || []).some(l => !l.src && !hasStroke(l)) ? 'none' : '';
   $('#title').placeholder = (cur.root.text || '제목').split('\n')[0];
 }
 function applyView() { gView.setAttribute('transform', `translate(${view.tx},${view.ty}) scale(${view.k})`); }
@@ -271,11 +273,11 @@ svg.addEventListener('pointermove', e => {
       // 선 위에서 끌기: 누른 자리에서 갈래 선이 나와 놓은 칸까지 (아래·위로 갔다가 옆으로 꺾임)
       if (editing) commit();
       const p = toMap(down.x, down.y), pts = pathPts(down.el.getAttribute('d')), t = nearestT(pts, p.x, p.y), sp = pointAt(pts, t);
-      drag = { link: true, from: null, src: { k: down.kind, id: down.id, t: Math.round(t * 1000) / 1000 }, target: null, draft: { from: null, sx: sp[0], sy: sp[1], x: p.x, y: p.y } };
+      drag = { link: true, from: null, src: { k: down.kind, id: down.id, t: Math.round(t * 1000) / 1000 }, target: null, draft: { from: null, sx: sp[0], sy: sp[1], x: p.x, y: p.y, pts: [sp] } };
     } else if (down.act === 'link' && !present) {
       // 새 선 긋기: 손잡이에서 다른 칸까지 끈다
       if (editing) commit();
-      const p = toMap(down.x, down.y); drag = { link: true, from: down.id, target: null, draft: { from: down.id, x: p.x, y: p.y } };
+      const p = toMap(down.x, down.y); drag = { link: true, from: down.id, target: null, draft: { from: down.id, x: p.x, y: p.y, pts: [[p.x, p.y]] } };
     } else if (down.act === 'resize' && !present) {
       // 칸 너비 손잡이: 끄는 만큼 글자 칸이 넓어지거나 좁아진다
       if (editing) commit();
@@ -298,6 +300,9 @@ svg.addEventListener('pointermove', e => {
   if (!down.moved) return;
   if (drag && drag.link) {
     const p = toMap(e.clientX, e.clientY); drag.draft.x = p.x; drag.draft.y = p.y;
+    // 손 가는 대로: 지나간 길을 모은다
+    const dp = drag.draft.pts, lp = dp[dp.length - 1];
+    if (Math.hypot(p.x - lp[0], p.y - lp[1]) >= 2) dp.push([p.x, p.y]);
     const hit = nodeAt(p.x, p.y); drag.target = hit && hit.id !== drag.from ? hit.id : null; render();
   } else if (drag && drag.resize) {
     const p = toMap(e.clientX, e.clientY), n = drag.node, isRoot = n === cur.root;
@@ -328,8 +333,8 @@ function endPointer(e) {
     const dr = drag; drag = null; $('#ghost').hidden = true;
     if (dr.resize) { selId = dr.node.id; render(); save(); return; }
     if (dr.link) {
-      if (dr.target && dr.src) addBranch(dr.src, dr.target);
-      else if (dr.target) addLink(dr.from, dr.target);
+      if (dr.target && dr.src) addBranch(dr.src, dr.target, strokeOf(dr));
+      else if (dr.target) addLink(dr.from, dr.target, strokeOf(dr));
       else { render(); toast('선을 이을 칸 위에서 놓아 주세요'); }
       return;
     }
@@ -395,17 +400,26 @@ $('#lineColors').addEventListener('click', e => {
   pushUndo(); if (v) l.color = v; else delete l.color; render(); save();
 });
 $('#lineDel').onclick = () => delLine();
-function addBranch(src, b) {
+/* 그은 길을 저장할 꼴로: 점 줄이기 + 그릴 때 시작 기준점·끝 칸 가운데 */
+function strokeOf(dr) {
+  const raw = [...(dr.draft.pts || []), [dr.draft.x, dr.draft.y]];
+  const bf = findNode(cur.root, dr.target), af = dr.from ? findNode(cur.root, dr.from) : null;
+  if (!bf || raw.length < 2) return null;
+  const p0 = dr.src ? [dr.draft.sx, dr.draft.sy] : af ? ctr(af.n) : raw[0];
+  const r2 = p => [Math.round(p[0]), Math.round(p[1])];
+  return { pts: simplifyStroke(raw, 1.2), p0: r2(p0), p1: r2(ctr(bf.n)) };
+}
+function addBranch(src, b, stroke) {
   cur.links = liveLinks();
   const s = src.k === 'tree' ? null : cur.links.find(l => l.id === src.id);
   if (src.k === 'tree' ? src.id === b : (s && s.b === b)) { render(); toast('그 선이 이미 닿은 칸이에요'); return; }
-  pushUndo(); const l = { id: 'k' + newId(), src, b }; cur.links.push(l);
+  pushUndo(); const l = { id: 'k' + newId(), src, b, ...(stroke || {}) }; cur.links.push(l);
   selId = null; selLine = { id: l.id }; render(); save(); toast('갈래 선을 그었어요 · 아래에서 색을 바꿀 수 있어요');
 }
-function addLink(a, b) {
+function addLink(a, b, stroke) {
   cur.links = liveLinks();
   if (cur.links.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))) { render(); toast('두 칸 사이에 이미 선이 있어요'); return; }
-  pushUndo(); const l = { id: 'k' + newId(), a, b }; cur.links.push(l);
+  pushUndo(); const l = { id: 'k' + newId(), a, b, ...(stroke || {}) }; cur.links.push(l);
   selId = a; render(); save(); toast('선을 그었어요');   // 같은 칸에서 바로 또 그을 수 있게 그 칸을 골라 둔다
 }
 function delLine() {

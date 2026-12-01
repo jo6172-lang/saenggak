@@ -78,10 +78,8 @@ with sync_playwright() as p:
     check("칸 아무끼리나 선 긋기 (나→배경, 목표→사용자)", len(pg.evaluate("cur.links")) == 3 and pg.evaluate(VISIBLE_LINES) == 3)
     link(pg, U, G)
     check("같은 두 칸에 선이 두 번 생기지 않음", len(pg.evaluate("cur.links")) == 3)
-    pg.select_option("#selEdge", "elbow"); pg.wait_for_timeout(200)
-    ds = pg.eval_on_selector_all("#gE path:not([data-act])", "e=>e.map(x=>x.getAttribute('d'))")
-    check("「선:」 칸(곡선·꺾은 선·곧은 선)이 그은 선에도 적용됨", all("C" not in d for d in ds) and any("H" in d or "V" in d for d in ds))
-    pg.select_option("#selEdge", "curve"); pg.wait_for_timeout(200)
+    # 판 15부터: 그은 선은 끈 길 그대로라 「선:」 칸이 바꾸지 않는다 → 이 지도에선 「선:」 칸을 숨긴다
+    check("그은 선마다 끈 길이 저장되고 「선:」 칸은 숨겨짐", all(len(l.get("pts", [])) >= 2 for l in pg.evaluate("cur.links")) and pg.eval_on_selector("#selEdge", "e=>getComputedStyle(e).display") == "none")
     pg.screenshot(path=O + "/manual_lines.png")
     lid = pg.evaluate("cur.links[0].id")
     x, y = spt(pg, f'#gE [data-act=line][data-id="{lid}"]'); pg.mouse.click(x, y); pg.wait_for_timeout(200)
@@ -120,7 +118,7 @@ with sync_playwright() as p:
     L = pg.evaluate("cur.links"); br = L[-1] if L else {}
     check("선 위를 누른 채 칸까지 끌면 갈래 선이 생김", len(L) == nl + 1 and br.get("src", {}).get("id") == src and br.get("b") == U)
     bd = pg.get_attribute(f'#gE [data-act=line][data-id="{br["id"]}"]', "d")
-    check("갈래 선은 세로로 갔다가 꺾여 칸에 닿음 (V·H)", bd is not None and " V" in bd and "C" not in bd)
+    check("갈래 선은 끈 길 그대로 남음 (판 15부터: 길 점 저장)", bd is not None and len(br.get("pts", [])) >= 2)
     on = pg.evaluate(f"""(()=>{{const s=pathPts(document.querySelector('#gE [data-act=line][data-id="{src}"]').getAttribute('d'));const b=pathPts({bd!r})[0];return Math.min(...s.map((p,i)=>i?(()=>{{const a=s[i-1],dx=p[0]-a[0],dy=p[1]-a[1],k=Math.max(0,Math.min(1,((b[0]-a[0])*dx+(b[1]-a[1])*dy)/((dx*dx+dy*dy)||1)));return Math.hypot(a[0]+dx*k-b[0],a[1]+dy*k-b[1])}})():1e9))}})()""")
     check("갈래 선은 원래 선 위에서 시작함", on < 2)
     pg.screenshot(path=O + "/branch.png")
