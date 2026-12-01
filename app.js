@@ -93,7 +93,9 @@ function render() {
   if (panelOpen) fillPanel();
   fillLineBar();
   // 「선 직접 긋기」 지도에서 「선:」 칸은 예전에 그은(길이 저장 안 된) 선에만 쓰이므로, 그런 선이 없으면 숨긴다
-  $('#selEdge').style.display = cur.lines === 'manual' && !(cur.links || []).some(l => !l.src && !hasStroke(l)) ? 'none' : '';
+  $('#selEdge').style.display = cur.lines === 'manual' && !(cur.links || []).some(l => !l.src && !hasStroke(l) && !l.edge && !hasBends(l)) ? 'none' : '';
+  const ba = $('#bAuto'), manualNow = cur.lines === 'manual';
+  ba.textContent = manualNow ? '자동 선: 끔' : '자동 선: 켬'; ba.classList.toggle('off', manualNow);
   $('#title').placeholder = (cur.root.text || '제목').split('\n')[0];
 }
 function applyView() { gView.setAttribute('transform', `translate(${view.tx},${view.ty}) scale(${view.k})`); }
@@ -684,6 +686,34 @@ $('#selLayout').onchange = e => { if (editing) commit(); pushUndo(); cur.layout 
 $('#selTheme').onchange = e => { if (editing) commit(); pushUndo(); cur.theme = e.target.value; render(); save(); };
 $('#selEdge').innerHTML = Object.entries(EDGES).map(([k, v]) => `<option value="${k}">선: ${v}</option>`).join('');
 $('#selEdge').onchange = e => { if (editing) commit(); pushUndo(); cur.edge = e.target.value; render(); save(); };
+/* 자동 선 켬/끔: 끄면 지금 보이는 가지 선은 「직접 그은 선」으로 바꿔 그대로 남기고, 이제부터 새 칸에는 선이 생기지 않는다.
+   다시 켜면 그렇게 바꿨던 선을 가지 선으로 되돌린다. */
+$('#bAuto').onclick = () => {
+  if (!cur || cur.layout !== 'free') return;
+  if (editing) commit();
+  pushUndo(); cur.links = liveLinks();
+  if (cur.lines !== 'manual') {
+    const keepEdge = mapEdge(cur), byChild = {};
+    walk(cur.root, n => (n.children || []).forEach(c => {
+      const l = { id: 'k' + newId(), a: n.id, b: c.id, auto: 1, color: c.color || c._color };
+      l.edge = c.edge || keepEdge;   // 지금 모양 그대로 남긴다
+      if (hasBends(c)) { l.bends = c.bends; delete c.bends; }
+      cur.links.push(l); byChild[c.id] = l.id;
+    }));
+    // 가지 선에서 나왔던 갈래 선은 바뀐 선에서 나오게
+    for (const l of cur.links) if (l.src && l.src.k === 'tree' && byChild[l.src.id]) l.src = { k: 'link', id: byChild[l.src.id], t: l.src.t };
+    cur.lines = 'manual'; toast('자동 선을 껐어요 · 이제 새 칸엔 선이 생기지 않아요 (지금 선은 그대로)');
+  } else {
+    const parentOf = {}; walk(cur.root, n => (n.children || []).forEach(c => { parentOf[c.id] = n.id; }));
+    const back = {};
+    for (const l of cur.links) if (l.auto && parentOf[l.b] === l.a && !hasStroke(l)) back[l.id] = l;
+    for (const l of cur.links) if (l.src && l.src.k === 'link' && back[l.src.id]) l.src = { k: 'tree', id: back[l.src.id].b, t: l.src.t };
+    for (const l of Object.values(back)) { const f = findNode(cur.root, l.b); if (f && l.bends) f.n.bends = l.bends; }
+    cur.links = cur.links.filter(l => !back[l.id]);
+    delete cur.lines; toast('자동 선을 켰어요 · 새 칸을 더하면 선이 저절로 생겨요');
+  }
+  selLine = null; render(); save();
+};
 $('#title').addEventListener('input', e => { cur.title = e.target.value; save(); });
 $('#vMap').onclick = () => setMode('map');
 $('#vList').onclick = () => setMode('outline');

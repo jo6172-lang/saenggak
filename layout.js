@@ -541,7 +541,7 @@ function renderSVG(map, theme, opt = {}) {
           if (l.src.k === 'tree') { const s = byId[l.src.id]; if (s && TD[s.id]) { sd = TD[s.id]; sc = s._color; } }
           else { const s = links.find(x => x.id === l.src.id), sr = s && solve(s, seen); if (sr) { sd = sr.d; sc = sr.c; } }
           if (sd) { const P = pointAt(pathPts(sd), l.src.t); r = { d: hasStroke(l) ? smoothPath(freePts(l, P, null, b)) : branchPath(P, b), c: l.color || sc, dimN: b }; }
-        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: hasStroke(l) ? smoothPath(freePts(l, ctr(a), a, b)) : hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, mapEdge(map)), c: l.color || a._color, dimN: a }; }
+        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: hasStroke(l) ? smoothPath(freePts(l, ctr(a), a, b)) : hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, EDGES[l.edge] ? l.edge : mapEdge(map)), c: l.color || a._color, dimN: a }; }
       }
       return (LD[l.id] = r);
     };
