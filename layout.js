@@ -258,6 +258,8 @@ function linePts(a, bends, b) {
 }
 const ptsPath = pts => 'M' + pts.map(p => `${Math.round(p[0] * 10) / 10},${Math.round(p[1] * 10) / 10}`).join(' L');
 const hasBends = x => Array.isArray(x.bends) && x.bends.length > 0;
+/* 지도 전체 선 모양: 고른 것이 없으면 「선 직접 긋기」 지도는 곧은 선(그을 때 보이는 모양 그대로), 다른 지도는 곡선 */
+const mapEdge = m => EDGES[m.edge] ? m.edge : (m.lines === 'manual' ? 'straight' : 'curve');
 
 /* ---------- 잇는 선 ---------- */
 function edgePath(layout, p, c, prevSib, edge) {
@@ -386,7 +388,7 @@ function renderSVG(map, theme, opt = {}) {
         const w = c._d === 1 ? (layout === 'timeline' ? 3.5 : 3) : 2;
         // 「선 직접 긋기」로 시작한 지도는 가지 사이 선을 그리지 않는다 (칸만)
         if (!manual) {
-          const dd = layout === 'free' && hasBends(c) ? ptsPath(linePts(n, c.bends, c)) : edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || map.edge);
+          const dd = layout === 'free' && hasBends(c) ? ptsPath(linePts(n, c.bends, c)) : edgePath(layout, n, c, i > 0 ? k[i - 1] : null, c.edge || mapEdge(map));
           E += `<path d="${dd}" fill="none" stroke="${c._color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dim(c)}/>`;
           if (layout === 'free') { TD[c.id] = dd; if (opt.ui) E += `<path d="${dd}" data-act="line" data-kind="tree" data-id="${c.id}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="18" pointer-events="stroke" style="cursor:crosshair"/>`; }
         }
@@ -486,7 +488,7 @@ function renderSVG(map, theme, opt = {}) {
           if (l.src.k === 'tree') { const s = byId[l.src.id]; if (s && TD[s.id]) { sd = TD[s.id]; sc = s._color; } }
           else { const s = links.find(x => x.id === l.src.id), sr = s && solve(s, seen); if (sr) { sd = sr.d; sc = sr.c; } }
           if (sd) r = { d: branchPath(pointAt(pathPts(sd), l.src.t), b), c: l.color || sc, dimN: b };
-        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, map.edge), c: l.color || a._color, dimN: a }; }
+        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, mapEdge(map)), c: l.color || a._color, dimN: a }; }
       }
       return (LD[l.id] = r);
     };

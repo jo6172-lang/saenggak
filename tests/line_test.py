@@ -169,7 +169,12 @@ with sync_playwright() as p:
     mdrag(ph, sx, sy, tx - sx, ty - sy, touch=True)
     check("휴대폰 손가락으로 선에서 갈래 선", len(ph.evaluate("cur.links")) == 2 and ph.evaluate("!!cur.links[1].src"))
     ph.evaluate("selLine=null; selId=null; render()")
-    lid2 = ph.evaluate("cur.links[0].id"); x, y = spt(ph, f'#gE [data-act=line][data-id="{lid2}"]', 0.2); ph.touchscreen.tap(x, y); ph.wait_for_timeout(250)
+    lid2 = ph.evaluate("cur.links[0].id"); hs = f'#gE [data-act=line][data-id="{lid2}"]'
+    # 선 위에서 칸·갈래 선에 가리지 않은 자리를 골라 누른다 (곧은 선은 칸 가운데에서 시작해 앞부분이 칸 밑에 있다)
+    for fr in (0.2, 0.3, 0.4, 0.6, 0.7, 0.8):
+        x, y = spt(ph, hs, fr)
+        if ph.evaluate(f"document.elementFromPoint({x},{y}) === document.querySelector({hs!r})"): break
+    ph.touchscreen.tap(x, y); ph.wait_for_timeout(250)
     ph.locator('#lineColors [data-lc="#e03131"]').tap(); ph.wait_for_timeout(200)
     bb = ph.locator("#lineBar").bounding_box()
     check("휴대폰: 선 색 막대가 아래 단추줄 위에 보이고 색이 바뀜", ph.evaluate("cur.links[0].color") == "#e03131" and bb and bb["y"] + bb["height"] < 740)

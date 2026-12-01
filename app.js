@@ -663,7 +663,7 @@ $('#pImgDel').onclick = () => { const f = findNode(cur.root, selId); if (!f || !
 $('#pClose').onclick = () => openPanel(false);
 
 /* ================= 위쪽 단추 ================= */
-function syncSelects() { $('#selLayout').value = cur.layout; $('#selTheme').value = cur.theme; $('#selEdge').value = EDGES[cur.edge] ? cur.edge : 'curve'; document.body.classList.toggle('is-free', cur.layout === 'free'); }
+function syncSelects() { $('#selLayout').value = cur.layout; $('#selTheme').value = cur.theme; $('#selEdge').value = mapEdge(cur); document.body.classList.toggle('is-free', cur.layout === 'free'); }
 $('#selLayout').innerHTML = Object.entries(LAYOUTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 $('#selTheme').innerHTML = Object.entries(THEMES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
 $('#selLayout').onchange = e => { if (editing) commit(); pushUndo(); cur.layout = e.target.value; syncSelects(); render(); fitTo(null, true); save(); };
