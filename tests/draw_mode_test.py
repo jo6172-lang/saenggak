@@ -58,6 +58,15 @@ def is_elbow(d):
     return d is not None and "C" not in d and ("H" in d or "V" in d)
 
 
+def is_ortho(pg, d):
+    """선이 가로·세로 토막으로만 이뤄졌고 꺾인 데가 있는가"""
+    if d is None or "C" in d:
+        return False
+    pts = pg.evaluate("d=>pathPts(d)", d)
+    segs = list(zip(pts, pts[1:]))
+    return len(segs) >= 2 and all(abs(a[0] - b[0]) < 0.6 or abs(a[1] - b[1]) < 0.6 for a, b in segs)
+
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(viewport={"width": 1280, "height": 860})
@@ -93,23 +102,34 @@ with sync_playwright() as p:
     shot = pg.evaluate("document.querySelectorAll('#gU path[stroke-dasharray]').length")
     pv = pg.evaluate("[...document.querySelectorAll('#gU path[stroke-dasharray]')].map(e=>e.getAttribute('d'))")
     print("미리보기:", pv)
-    check("긋는 동안 ㄱ자 선을 미리 보여 줌 (●╱● 아이콘 말고 미리보기 선)", any(is_elbow(d) for d in pv) and not any(d.count("L") >= 2 for d in pv))
+    check("긋는 동안 가로·세로로 꺾인 선을 미리 보여 줌", any(is_ortho(pg, d) for d in pv))
     pg.mouse.up(); pg.wait_for_timeout(300)
     ls = pg.evaluate("cur.links"); l2 = ls[-1]
-    check("꺾은 선으로 그은 선: 끈 길 대신 ㄱ자 선", len(ls) == 2 and l2.get("edge") == "elbow" and not l2.get("pts") and is_elbow(link_d(pg, l2["id"])))
+    check("꺾은 선으로 그은 선: 가로·세로로 꺾인 선", len(ls) == 2 and l2.get("ortho") == 1 and is_ortho(pg, link_d(pg, l2["id"])))
+    # 그림 속 문제: 가운데 칸을 사이에 둔 두 칸(나 ― 가운데 ― 가)을 위로 돌아서 그으면 가운데 칸 위로 돌아가는 꺾은 선 (겹치지 않아 보임)
+    pg.evaluate("selId=null; render()")
+    hx, hy = handle(pg, B); ax, ay = center(pg, A)
+    top = pg.evaluate("(()=>{const r=document.querySelector('#gN [data-act=node][data-id=\"'+cur.root.id+'\"]').getBoundingClientRect();return r.y})()")
+    stroke(pg, [(hx, hy), (hx + 4, top - 90), (ax - 6, top - 95), (ax, ay)])
+    ls = pg.evaluate("cur.links"); l3 = ls[-1]
+    d3 = link_d(pg, l3["id"]); p3 = pg.evaluate("d=>pathPts(d)", d3)
+    rt = pg.evaluate("(()=>{const n=cur.root;return n._y})()")
+    check("가운데 칸을 돌아서 그으면 가운데 칸 위로 돌아가는 꺾은 선 (겹쳐 숨지 않음)", l3.get("a") == B and l3.get("b") == A and is_ortho(pg, d3) and min(p[1] for p in p3) < rt - 20)
     # 선 위에서 갈래 선도 ㄱ자
     pg.evaluate("selId=null; render()")
     L2 = l2["id"]
-    sx, sy = pg.evaluate("i=>{const el=document.querySelector('#gE [data-act=line][data-id=\"'+i+'\"]'),L=el.getTotalLength(),q=el.getPointAtLength(L*0.6),m=el.getScreenCTM();return [q.x*m.a+m.e,q.y*m.d+m.f]}", L2)
+    # 선 위에서 칸·단추에 가리지 않은 자리를 고른다
+    sx, sy = pg.evaluate("i=>{const el=document.querySelector('#gE [data-act=line][data-id=\"'+i+'\"]'),L=el.getTotalLength(),m=el.getScreenCTM();for(const f of [0.6,0.5,0.7,0.4,0.8,0.3]){const q=el.getPointAtLength(L*f),x=q.x*m.a+m.e,y=q.y*m.d+m.f;if(document.elementFromPoint(x,y)===el)return [x,y]}const q=el.getPointAtLength(L*0.6);return [q.x*m.a+m.e,q.y*m.d+m.f]}", L2)
     cx, cy = center(pg, C)
-    stroke(pg, [(sx, sy), (sx + 60, sy + 80), (cx, cy)])
-    ls = pg.evaluate("cur.links"); br = ls[-1]
-    check("꺾은 선으로 둔 채 선 위에서 갈래 선 → ㄱ자", len(ls) == 3 and br.get("src") and not br.get("pts") and is_elbow(link_d(pg, br["id"])))
+    print("시작 자리:", pg.evaluate(f"(()=>{{const e=document.elementFromPoint({sx},{sy});return e.tagName+' '+(e.dataset.act||'')+' '+(e.dataset.id||'')}})()"), L2, (sx, sy), (cx, cy))
+    stroke(pg, [(sx, sy), (sx + 60, sy + 80), (cx, cy)]); print("알림:", pg.inner_text("#toast"))
+    ls = pg.evaluate("cur.links"); br = ls[-1]; print("갈래:", len(ls), br, link_d(pg, br["id"]))
+    check("꺾은 선으로 둔 채 선 위에서 갈래 선 → 가로·세로로 꺾인 선", len(ls) == 4 and br.get("src") and br.get("ortho") == 1 and is_ortho(pg, link_d(pg, br["id"])))
     pg.screenshot(path=f"{O}/draw_elbow.png")
     # 다시 열어도 유지
     pg.wait_for_timeout(500); pg.reload(); pg.wait_for_timeout(1000)
     pg.click("#mapList > *:first-child"); pg.wait_for_timeout(800)
-    check("다시 열어도 「긋기: 꺾은 선」과 선 모양 그대로", pg.inner_text("#bDraw") == "긋기: 꺾은 선" and link_d(pg, L1) == d1 and is_elbow(link_d(pg, L2)))
+    check("다시 열어도 「긋기: 꺾은 선」과 선 모양 그대로", pg.inner_text("#bDraw") == "긋기: 꺾은 선" and link_d(pg, L1) == d1 and is_ortho(pg, link_d(pg, L2)))
     # 되돌리기 / 다시 손 가는 대로
     pg.click("#bDraw"); pg.wait_for_timeout(200)
     check("다시 누르면 「긋기: 손 가는 대로」", pg.inner_text("#bDraw") == "긋기: 손 가는 대로" and not pg.evaluate("cur.draw"))
@@ -121,7 +141,7 @@ with sync_playwright() as p:
     w = ((hx + dx_) / 2, max(hy, dy_) + 140)
     stroke(pg, [(hx, hy), w, (dx_, dy_)])
     ls = pg.evaluate("cur.links")
-    check("손 가는 대로로 돌리면 다시 끈 길 그대로", len(ls) == 4 and len(ls[-1].get("pts", [])) >= 3)
+    check("손 가는 대로로 돌리면 다시 끈 길 그대로", len(ls) == 5 and len(ls[-1].get("pts", [])) >= 3 and not ls[-1].get("ortho"))
     check("화면 오류 없음", not errs)
     if errs: print(errs)
 
@@ -138,7 +158,7 @@ with sync_playwright() as p:
     hx, hy = handle(ph, R2); tx, ty = center(ph, H)
     stroke(ph, [(hx, hy), ((hx + tx) / 2, hy + 100), (tx, ty)], touch=True)
     ls = ph.evaluate("cur.links")
-    check("휴대폰: 꺾은 선으로 손가락 긋기 → ㄱ자", len(ls) == 1 and ls[0].get("edge") == "elbow" and is_elbow(link_d(ph, ls[0]["id"])))
+    check("휴대폰: 꺾은 선으로 손가락 긋기 → 가로·세로로 꺾인 선", len(ls) == 1 and ls[0].get("ortho") == 1 and is_ortho(ph, link_d(ph, ls[0]["id"])))
     check("휴대폰: 화면 오류 없음", not perr)
     ph.screenshot(path=f"{O}/draw_phone.png")
     b.close()

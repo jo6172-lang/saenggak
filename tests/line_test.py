@@ -76,8 +76,11 @@ with sync_playwright() as p:
     check("선을 그은 뒤에도 「나」가 골라져 있어 바로 또 그을 수 있음", pg.evaluate("selId") == R and pg.locator("#gU [data-act=link]").count() == 1)
     link(pg, R, B); link(pg, G, U)
     check("칸 아무끼리나 선 긋기 (나→배경, 목표→사용자)", len(pg.evaluate("cur.links")) == 3 and pg.evaluate(VISIBLE_LINES) == 3)
+    old_ids = pg.evaluate("cur.links.map(l=>l.id)")
     link(pg, U, G)
-    check("같은 두 칸에 선이 두 번 생기지 않음", len(pg.evaluate("cur.links")) == 3)
+    new_ids = pg.evaluate("cur.links.map(l=>l.id)")
+    # 판 18부터: 같은 두 칸에 다시 그으면 새 선으로 바뀐다 (두 개가 되지 않음)
+    check("같은 두 칸에 다시 그으면 새 선으로 바뀜 (두 개 안 됨)", len(new_ids) == 3 and len(set(new_ids) - set(old_ids)) == 1 and pg.evaluate("cur.links.filter(l=>(l.a===%r&&l.b===%r)||(l.a===%r&&l.b===%r)).length" % (U, G, G, U)) == 1)
     # 판 15부터: 그은 선은 끈 길 그대로라 「선:」 칸이 바꾸지 않는다 → 이 지도에선 「선:」 칸을 숨긴다
     check("그은 선마다 끈 길이 저장되고 「선:」 칸은 숨겨짐", all(len(l.get("pts", [])) >= 2 for l in pg.evaluate("cur.links")) and pg.eval_on_selector("#selEdge", "e=>getComputedStyle(e).display") == "none")
     pg.screenshot(path=O + "/manual_lines.png")

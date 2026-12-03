@@ -405,6 +405,49 @@ function freePts(l, start, a, b) {
   const head = a ? clipRect(a, ...pts[0]) : start, tail = clipRect(b, ...pts[pts.length - 1]);
   return [head, ...pts, tail];
 }
+/* ---------- 꺾은 선으로 그은 선: 끈 길을 가로·세로 토막으로 반듯하게 ---------- */
+/* 점들을 가로·세로로만 잇는다 (각 토막은 더 많이 움직인 쪽으로) */
+function axisSnap(K) {
+  const R = [K[0]];
+  for (let i = 1; i < K.length; i++) {
+    const p = R[R.length - 1], k = K[i], q = Math.abs(k[0] - p[0]) >= Math.abs(k[1] - p[1]) ? [k[0], p[1]] : [p[0], k[1]];
+    if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 2) R.push(q);
+  }
+  return R;
+}
+/* 점 f 에서 칸 n 테두리까지 가로·세로로 닿는 점들 (가까운 끝이 먼저 오도록 순서는 f → 테두리) */
+/* dir: f 반대쪽에 붙은 토막의 방향('h' 가로·'v' 세로). 되짚어 겹치지 않게 그와 다른 방향으로 먼저 나간다 */
+function orthoTo(n, f, dir) {
+  const cx = n._x + n._w / 2, cy = n._y + n._h / 2;
+  if (f[0] >= n._x && f[0] <= n._x + n._w) return [[f[0], f[1] < cy ? n._y : n._y + n._h]];
+  if (f[1] >= n._y && f[1] <= n._y + n._h) return [[f[0] < cx ? n._x : n._x + n._w, f[1]]];
+  if (dir === 'v') return [[cx, f[1]], [cx, f[1] < cy ? n._y : n._y + n._h]];
+  return [[f[0], cy], [f[0] < cx ? n._x : n._x + n._w, cy]];
+}
+const segDir = (p, q) => Math.abs(p[0] - q[0]) < 0.6 ? 'v' : 'h';
+function orthoPts(l, start, a, b) {
+  const all = freePts(l, start, a, b);   // 칸에 붙인 끈 길 (양 끝은 테두리)
+  const K = all.slice(1, -1);
+  if (!K.length) return null;
+  let R = axisSnap(K);
+  if (a) { const head = orthoTo(a, R[0], R.length > 1 ? segDir(R[0], R[1]) : null).reverse(); R = [...head, ...R]; }
+  else { const s = start, f = R[0]; R = [s, ...(Math.abs(f[0] - s[0]) > 1 && Math.abs(f[1] - s[1]) > 1 ? [[s[0], f[1]]] : []), ...R]; }
+  const tail = orthoTo(b, R[R.length - 1], R.length > 1 ? segDir(R[R.length - 2], R[R.length - 1]) : null);
+  return orthoClean([...R, ...tail]);
+}
+/* 한 줄 위에서 갔다가 되돌아오는 토막(겹쳐 끊겨 보임)과 같은 방향으로 이어지는 점을 하나로 합친다 */
+function orthoClean(P) {
+  P = P.filter((p, i) => i === 0 || Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1]) > 0.5);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let i = 1; i < P.length - 1; i++) {
+      const a = P[i - 1], b = P[i], c = P[i + 1];
+      if ((Math.abs(a[0] - b[0]) < 0.6 && Math.abs(b[0] - c[0]) < 0.6) || (Math.abs(a[1] - b[1]) < 0.6 && Math.abs(b[1] - c[1]) < 0.6)) { P.splice(i, 1); changed = true; break; }
+    }
+  }
+  return P;
+}
+
 /* 점들을 부드럽게 잇는 선 글 (Catmull-Rom → 3차 곡선 C) */
 function smoothPath(pts) {
   const r = v => Math.round(v * 10) / 10;
@@ -540,8 +583,8 @@ function renderSVG(map, theme, opt = {}) {
           let sd = null, sc = null;
           if (l.src.k === 'tree') { const s = byId[l.src.id]; if (s && TD[s.id]) { sd = TD[s.id]; sc = s._color; } }
           else { const s = links.find(x => x.id === l.src.id), sr = s && solve(s, seen); if (sr) { sd = sr.d; sc = sr.c; } }
-          if (sd) { const P = pointAt(pathPts(sd), l.src.t); r = { d: hasStroke(l) ? smoothPath(freePts(l, P, null, b)) : branchPath(P, b), c: l.color || sc, dimN: b }; }
-        } else { const a = byId[l.a]; if (a && a._vis && vis(a)) r = { d: hasStroke(l) ? smoothPath(freePts(l, ctr(a), a, b)) : hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, EDGES[l.edge] ? l.edge : mapEdge(map)), c: l.color || a._color, dimN: a }; }
+          if (sd) { const P = pointAt(pathPts(sd), l.src.t), op = l.ortho && hasStroke(l) && orthoPts(l, P, null, b); r = { d: op ? ptsPath(op) : hasStroke(l) && !l.ortho ? smoothPath(freePts(l, P, null, b)) : branchPath(P, b), c: l.color || sc, dimN: b }; }
+        } else { const a = byId[l.a], op = a && l.ortho && hasStroke(l) && orthoPts(l, ctr(a), a, b); if (a && a._vis && vis(a)) r = { d: op ? ptsPath(op) : l.ortho ? edgePath('free', a, b, null, 'elbow') : hasStroke(l) ? smoothPath(freePts(l, ctr(a), a, b)) : hasBends(l) ? ptsPath(linePts(a, l.bends, b)) : edgePath('free', a, b, null, EDGES[l.edge] ? l.edge : mapEdge(map)), c: l.color || a._color, dimN: a }; }
       }
       return (LD[l.id] = r);
     };
@@ -560,8 +603,15 @@ function renderSVG(map, theme, opt = {}) {
         // 「긋기: 꺾은 선」: 놓으면 생길 ㄱ자 선을 미리 보여 준다
         const tb = dr.target && byId[dr.target], spot = { _x: dr.x, _y: dr.y, _w: 0, _h: 0 };
         let d = null;
-        if (dr.sx != null) { U += `<circle cx="${dr.sx}" cy="${dr.sy}" r="5" fill="${opt.sel}" pointer-events="none"/>`; d = tb ? branchPath([dr.sx, dr.sy], tb) : `M${dr.sx},${dr.sy} V${dr.y} H${dr.x}`; }
-        else if (a) d = edgePath('free', a, tb || spot, null, 'elbow');
+        // 지금까지 끈 길을 가로·세로로 반듯하게 (놓을 칸 위면 그 칸 테두리까지)
+        const raw = simplifyStroke([...(dr.pts || []), [dr.x, dr.y]], 16), st = dr.sx != null ? [dr.sx, dr.sy] : a ? ctr(a) : null;
+        if (st && raw.length >= 2) {
+          const op = tb ? orthoPts({ pts: raw, p0: st, p1: ctr(tb) }, st, dr.sx != null ? null : a, tb) : null;
+          if (op) d = ptsPath(op);
+          else { const K = raw.filter(p => !(a && dr.sx == null && inBox(a, p, 18))); if (K.length) { let R = axisSnap([...K]); if (a && dr.sx == null) R = [...orthoTo(a, R[0]).reverse(), ...R]; else R = [st, ...R]; d = ptsPath(R); } }
+        }
+        if (dr.sx != null) { U += `<circle cx="${dr.sx}" cy="${dr.sy}" r="5" fill="${opt.sel}" pointer-events="none"/>`; if (!d) d = tb ? branchPath([dr.sx, dr.sy], tb) : `M${dr.sx},${dr.sy} V${dr.y} H${dr.x}`; }
+        else if (a && !d) d = edgePath('free', a, tb || spot, null, 'elbow');
         if (d) U += `<path d="${d}" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="7 5" fill="none" pointer-events="none"/>`;
       } else if (dr.pts && dr.pts.length) {
         // 손 가는 대로: 지금까지 그린 길을 그대로 보여 준다
