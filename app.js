@@ -44,12 +44,12 @@ const stage = $('#stage'), ed = $('#edit');
 
 function toast(m) { const t = $('#toast'); t.textContent = m; t.style.opacity = 1; clearTimeout(t._t); t._t = setTimeout(() => (t.style.opacity = 0), 2000); }
 function fixTree(root) { const seen = new Set(); walk(root, n => { if (!n.id || seen.has(n.id)) n.id = newId(); seen.add(n.id); n.children = n.children || []; n.text = n.text ?? ''; }); return root; }
-const snap = () => JSON.stringify({ root: stripTemp(cur.root), layout: cur.layout, theme: cur.theme, edge: cur.edge, lines: cur.lines, links: cur.links || [] });
+const snap = () => JSON.stringify({ root: stripTemp(cur.root), layout: cur.layout, theme: cur.theme, edge: cur.edge, lines: cur.lines, draw: cur.draw, links: cur.links || [] });
 function pushUndo(s) { undoS.push(s ?? snap()); if (undoS.length > 200) undoS.shift(); redoS = []; }
-function restoreSnap(s) { const o = JSON.parse(s); cur.root = fixTree(o.root); cur.layout = o.layout; cur.theme = o.theme; cur.edge = o.edge; cur.lines = o.lines; cur.links = o.links || []; selLine = null; if (selId && !findNode(cur.root, selId)) selId = null; syncSelects(); }
+function restoreSnap(s) { const o = JSON.parse(s); cur.root = fixTree(o.root); cur.layout = o.layout; cur.theme = o.theme; cur.edge = o.edge; cur.lines = o.lines; cur.draw = o.draw; cur.links = o.links || []; selLine = null; if (selId && !findNode(cur.root, selId)) selId = null; syncSelects(); }
 
 /* ================= 저장 ================= */
-const record = () => ({ id: cur.id, title: cur.title, layout: cur.layout, theme: cur.theme, edge: cur.edge, lines: cur.lines, links: liveLinks(), created: cur.created, updated: cur.updated, root: stripTemp(cur.root) });
+const record = () => ({ id: cur.id, title: cur.title, layout: cur.layout, theme: cur.theme, edge: cur.edge, lines: cur.lines, draw: cur.draw, links: liveLinks(), created: cur.created, updated: cur.updated, root: stripTemp(cur.root) });
 /* 지워진 칸에 걸린 선은 빼고 저장 */
 function liveLinks() {
   if (!cur.links || !cur.links.length) return [];
@@ -86,7 +86,7 @@ function render() {
   doLayout(cur, th);
   if (selId || cur.layout !== 'free') selLine = null;
   const r = renderSVG(cur, th, { selId, editing, dropId: drag && drag.target, visible: present ? present.visible : null, focusId, ui: !present, sel: SEL,
-    selLine, linkDraft: drag && drag.link ? drag.draft : null });
+    selLine, linkDraft: drag && drag.link ? { ...drag.draft, elbow: drawElbow(), target: drag.target } : null });
   gE.innerHTML = r.edges; gN.innerHTML = r.nodes; gU.innerHTML = r.ui;
   stage.style.background = th.bg;
   applyView(); placeEditor(); updateButtons();
@@ -96,6 +96,9 @@ function render() {
   $('#selEdge').style.display = cur.lines === 'manual' && !(cur.links || []).some(l => !l.src && !hasStroke(l) && !l.edge && !hasBends(l)) ? 'none' : '';
   const ba = $('#bAuto'), manualNow = cur.lines === 'manual';
   ba.textContent = manualNow ? '자동 선: 끔' : '자동 선: 켬'; ba.classList.toggle('off', manualNow);
+  // 자동 선을 끈 지도에서만: 직접 긋는 선을 「손 가는 대로」로 할지 「꺾은 선」으로 할지
+  const bd = $('#bDraw'); bd.style.display = cur.layout === 'free' && manualNow ? '' : 'none';
+  bd.textContent = '긋기: ' + (cur.draw === 'elbow' ? '꺾은 선' : '손 가는 대로');
   $('#title').placeholder = (cur.root.text || '제목').split('\n')[0];
 }
 function applyView() { gView.setAttribute('transform', `translate(${view.tx},${view.ty}) scale(${view.k})`); }
@@ -335,8 +338,10 @@ function endPointer(e) {
     const dr = drag; drag = null; $('#ghost').hidden = true;
     if (dr.resize) { selId = dr.node.id; render(); save(); return; }
     if (dr.link) {
-      if (dr.target && dr.src) addBranch(dr.src, dr.target, strokeOf(dr));
-      else if (dr.target) addLink(dr.from, dr.target, strokeOf(dr));
+      // 자동 선 끔 + 「긋기: 꺾은 선」이면 끈 길 대신 ㄱ자로 반듯하게 꺾인 선
+      const elbowDraw = drawElbow();
+      if (dr.target && dr.src) addBranch(dr.src, dr.target, elbowDraw ? null : strokeOf(dr));
+      else if (dr.target) addLink(dr.from, dr.target, elbowDraw ? { edge: 'elbow' } : strokeOf(dr));
       else { render(); toast('선을 이을 칸 위에서 놓아 주세요'); }
       return;
     }
@@ -686,6 +691,14 @@ $('#selLayout').onchange = e => { if (editing) commit(); pushUndo(); cur.layout 
 $('#selTheme').onchange = e => { if (editing) commit(); pushUndo(); cur.theme = e.target.value; render(); save(); };
 $('#selEdge').innerHTML = Object.entries(EDGES).map(([k, v]) => `<option value="${k}">선: ${v}</option>`).join('');
 $('#selEdge').onchange = e => { if (editing) commit(); pushUndo(); cur.edge = e.target.value; render(); save(); };
+function drawElbow() { return !!cur && cur.layout === 'free' && cur.lines === 'manual' && cur.draw === 'elbow'; }
+$('#bDraw').onclick = () => {
+  if (!cur || cur.lines !== 'manual') return;
+  if (editing) commit();
+  pushUndo(); if (cur.draw === 'elbow') delete cur.draw; else cur.draw = 'elbow';
+  render(); save();
+  toast(cur.draw === 'elbow' ? '이제 긋는 선은 ㄱ자로 꺾인 선이에요 (이미 그은 선은 그대로)' : '이제 긋는 선은 손 가는 대로예요 (이미 그은 선은 그대로)');
+};
 /* 자동 선 켬/끔: 끄면 지금 보이는 가지 선은 「직접 그은 선」으로 바꿔 그대로 남기고, 이제부터 새 칸에는 선이 생기지 않는다.
    다시 켜면 그렇게 바꿨던 선을 가지 선으로 되돌린다. */
 $('#bAuto').onclick = () => {
@@ -797,7 +810,7 @@ $('#hOpen').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   const txt = await file.text(); let m;
   try { const j = JSON.parse(txt); const r = j.root || j; if (typeof r.text !== 'string') throw 0;
-        m = { id: 'm' + Date.now().toString(36), title: j.title || '', layout: LAYOUTS[j.layout] ? j.layout : 'mind', theme: THEMES[j.theme] ? j.theme : 'bright', edge: EDGES[j.edge] ? j.edge : undefined, lines: j.lines === 'manual' ? 'manual' : undefined, links: Array.isArray(j.links) ? j.links : [], root: fixTree(r) }; }
+        m = { id: 'm' + Date.now().toString(36), title: j.title || '', layout: LAYOUTS[j.layout] ? j.layout : 'mind', theme: THEMES[j.theme] ? j.theme : 'bright', edge: EDGES[j.edge] ? j.edge : undefined, lines: j.lines === 'manual' ? 'manual' : undefined, draw: j.draw === 'elbow' ? 'elbow' : undefined, links: Array.isArray(j.links) ? j.links : [], root: fixTree(r) }; }
   catch (_) { m = { id: 'm' + Date.now().toString(36), title: file.name.replace(/\.[^.]+$/, ''), layout: 'mind', theme: 'bright', root: fixTree(mdToTree(txt, mk)) }; }
   m.created = m.updated = Date.now(); await Store.put(m); Sync.push(m, true); openMap(m); toast('파일을 열었어요');
 });
@@ -830,7 +843,7 @@ Sync.onRemote = (m, fromOther) => {
   if (cur && cur.id === m.id) {
     if (!fromOther || busyTyping() || present || m.updated <= (cur.updated || 0)) return;
     if (saveT) return;   // 이 기기에서 막 고친 것이 아직 저장 전이면 이 기기 것을 남긴다
-    cur.title = m.title; cur.layout = m.layout; cur.theme = m.theme; cur.edge = m.edge; cur.lines = m.lines; cur.links = m.links || []; selLine = null; cur.updated = m.updated; cur.root = fixTree(m.root);
+    cur.title = m.title; cur.layout = m.layout; cur.theme = m.theme; cur.edge = m.edge; cur.lines = m.lines; cur.draw = m.draw; cur.links = m.links || []; selLine = null; cur.updated = m.updated; cur.root = fixTree(m.root);
     if (selId && !findNode(cur.root, selId)) selId = null;
     syncSelects(); $('#title').value = cur.title || ''; refresh();
     toast('다른 기기에서 고친 내용을 불러왔어요');

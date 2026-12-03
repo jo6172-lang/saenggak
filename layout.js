@@ -556,7 +556,14 @@ function renderSVG(map, theme, opt = {}) {
     }
     if (opt.ui && opt.linkDraft) {
       const dr = opt.linkDraft, a = byId[dr.from];
-      if (dr.pts && dr.pts.length) {
+      if (dr.elbow) {
+        // 「긋기: 꺾은 선」: 놓으면 생길 ㄱ자 선을 미리 보여 준다
+        const tb = dr.target && byId[dr.target], spot = { _x: dr.x, _y: dr.y, _w: 0, _h: 0 };
+        let d = null;
+        if (dr.sx != null) { U += `<circle cx="${dr.sx}" cy="${dr.sy}" r="5" fill="${opt.sel}" pointer-events="none"/>`; d = tb ? branchPath([dr.sx, dr.sy], tb) : `M${dr.sx},${dr.sy} V${dr.y} H${dr.x}`; }
+        else if (a) d = edgePath('free', a, tb || spot, null, 'elbow');
+        if (d) U += `<path d="${d}" stroke="${opt.sel}" stroke-width="2.5" stroke-dasharray="7 5" fill="none" pointer-events="none"/>`;
+      } else if (dr.pts && dr.pts.length) {
         // 손 가는 대로: 지금까지 그린 길을 그대로 보여 준다
         if (dr.sx != null) U += `<circle cx="${dr.sx}" cy="${dr.sy}" r="5" fill="${opt.sel}" pointer-events="none"/>`;
         U += `<path d="${ptsPath([...dr.pts, [dr.x, dr.y]])}" stroke="${opt.sel}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none" pointer-events="none"/>`;
