@@ -70,8 +70,13 @@ function defaultShape(layout, d) {
 }
 
 /* 가지 하나의 크기를 잰다 */
+/* 꾸미기에서 고르는 글자 크기 (px). 칸 크기는 글자 크기를 따라 커지고 작아진다 */
+const FONT_SIZES = [10, 12, 13, 15, 17, 20, 24, 28, 34, 40, 48, 60];
 function measureNode(n, d, layout, color, theme) {
-  const s = styleFor(d);
+  let s = styleFor(d);
+  // n.fs = 사용자가 고른 글자 크기. 안쪽 여백·줄 바꿈 너비도 같은 비율로
+  const k = typeof n.fs === 'number' && n.fs > 0 ? n.fs / s.size : 1;
+  if (k !== 1) s = { ...s, size: n.fs, padX: Math.round(s.padX * k), padY: Math.round(s.padY * k), maxW: Math.round(s.maxW * k) };
   const shape = (n.shape && n.shape !== 'auto') ? n.shape : defaultShape(layout, d);
   // n.tw = 사용자가 손잡이로 정한 글자 칸 너비(있으면 그 너비에서 줄을 바꾼다)
   const tw = typeof n.tw === 'number' && n.tw > 0 ? n.tw : 0;
@@ -85,9 +90,9 @@ function measureNode(n, d, layout, color, theme) {
   if (n.image) { iw = Math.min(n.imgW || 160, 180); ih = iw * (n.imgH || 120) / (n.imgW || 160); }
   const cw = Math.max(textW + noteW, iw, tw), ch = lines.length * lh + (iw ? ih + 6 : 0);
   let w = cw + s.padX * 2, h = ch + s.padY * 2;
-  w = Math.max(w, d === 0 ? 110 : d === 1 ? 56 : 36);
+  w = Math.max(w, (d === 0 ? 110 : d === 1 ? 56 : 36) * k);
   if (shape === 'pill') w += h * 0.5;
-  if (shape === 'circle') { const dia = Math.max(d === 0 ? 120 : 64, Math.hypot(cw, ch) + 22); w = h = dia; }
+  if (shape === 'circle') { const dia = Math.max((d === 0 ? 120 : 64) * k, Math.hypot(cw, ch) + 22 * k); w = h = dia; }
   Object.assign(n, { _d: d, _s: s, _shape: shape, _lines: lines, _lh: lh, _textW: textW, _iw: iw, _ih: ih, _w: w, _h: h, _color: color });
 }
 

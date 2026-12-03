@@ -529,6 +529,10 @@ document.addEventListener('keydown', e => {
     else if (k === 'escape') stopPresent();
     return;
   }
+  // Ctrl+] 글자 크게 · Ctrl+[ 글자 작게 (고른 칸, 적는 중에도)
+  if (ctrl && (e.key === ']' || e.key === '[') && selId && mode === 'map') {
+    e.preventDefault(); if (editing) commit(); stepFont(e.key === ']' ? 'up' : 'down'); return;
+  }
   if (ctrl && k === 's') { e.preventDefault(); if (editing) commit(); exportJSON(cur); toast('백업 파일을 내려받았어요'); return; }
   if (typing && a !== ed && a.closest && a.closest('#outline')) {
     if (ctrl && k === 'z') { e.preventDefault(); a.blur(); undo(); }
@@ -647,6 +651,8 @@ function fillPanel() {
   $('#pColors').innerHTML = `<button class="auto${n.color ? '' : ' on'}" data-color="" title="자동 색">자동</button>` +
     colors.map(c => `<button data-color="${c}" style="background:${c}" class="${n.color === c ? 'on' : ''}" title="${c}"></button>`).join('');
   $('#pWidthAuto').disabled = typeof n.tw !== 'number';
+  $('#pFsNow').textContent = `지금 ${n._s ? n._s.size : styleFor(n._d || 0).size}`;
+  $('#pFsReset').disabled = typeof n.fs !== 'number';
   $('#pEdgeBox').hidden = cur.layout !== 'free' || n === cur.root;
   $('#pEdges').innerHTML = `<button data-edge="" class="${n.edge ? '' : 'on'}">전체 따름</button>` + Object.entries(EDGES).map(([k, v]) => `<button data-edge="${k}" class="${n.edge === k ? 'on' : ''}">${v}</button>`).join('');
   $('#pShapes').innerHTML = Object.entries(SHAPES).map(([k, v]) => `<button data-shape="${k}" class="${(n.shape || 'auto') === k ? 'on' : ''}">${v}</button>`).join('');
@@ -654,6 +660,18 @@ function fillPanel() {
     ICONS.map(i => `<button data-icon="${i}" class="${n.icon === i ? 'on' : ''}">${i}</button>`).join('');
   if (document.activeElement !== $('#pNote')) $('#pNote').value = n.note || '';
   $('#pImgDel').disabled = !n.image;
+}
+/* 글자 크기 한 단계 크게(up)·작게(down)·기본(reset). 칸 크기가 글자를 따라 바뀐다 */
+function stepFont(dir, id = selId) {
+  const f = findNode(cur.root, id); if (!f) return;
+  const base = styleFor(f.n._d || 0).size, now = typeof f.n.fs === 'number' ? f.n.fs : base;
+  let to = now;
+  if (dir === 'up') to = FONT_SIZES.find(v => v > now) ?? now;
+  else if (dir === 'down') to = [...FONT_SIZES].reverse().find(v => v < now) ?? now;
+  else to = base;
+  if (to === now) { toast(dir === 'up' ? '더 크게는 안 돼요' : dir === 'down' ? '더 작게는 안 돼요' : '이미 기본 크기예요'); return; }
+  selId = id; setProp('fs', to === base ? '' : to);
+  toast(`글자 크기 ${to}`);
 }
 function setProp(k, v) {
   if (editing) commit();
@@ -665,6 +683,7 @@ $('#panel').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if ('color' in b.dataset) setProp('color', b.dataset.color);
   else if ('shape' in b.dataset) setProp('shape', b.dataset.shape === 'auto' ? '' : b.dataset.shape);
+  else if ('fs' in b.dataset) stepFont(b.dataset.fs);
   else if ('icon' in b.dataset) setProp('icon', b.dataset.icon);
   else if ('edge' in b.dataset) {
     // 예전에 꺾어 둔 선이 있는 가지에서 연결선 모양을 고르면, 꺾은 모양 대신 고른 모양으로 그린다
