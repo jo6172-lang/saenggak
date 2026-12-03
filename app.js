@@ -94,9 +94,8 @@ function render() {
   fillLineBar();
   // 「선 직접 긋기」 지도에서 「선:」 칸은 예전에 그은(길이 저장 안 된) 선에만 쓰이므로, 그런 선이 없으면 숨긴다
   $('#selEdge').style.display = cur.lines === 'manual' && !(cur.links || []).some(l => !l.src && !hasStroke(l) && !l.edge && !hasBends(l)) ? 'none' : '';
-  const ba = $('#bAuto'), st = autoState();
-  ba.textContent = '자동 선: ' + (st === 'off' ? '끔' : EDGES[st]); ba.classList.toggle('off', st === 'off');
-  ba.title = '누를 때마다 곡선 → 꺾은 선 → 곧은 선 → 끔 (끔 = 새 칸에 선이 저절로 생기지 않음)';
+  const ba = $('#bAuto'), manualNow = cur.lines === 'manual';
+  ba.textContent = manualNow ? '자동 선: 끔' : '자동 선: 켬'; ba.classList.toggle('off', manualNow);
   $('#title').placeholder = (cur.root.text || '제목').split('\n')[0];
 }
 function applyView() { gView.setAttribute('transform', `translate(${view.tx},${view.ty}) scale(${view.k})`); }
@@ -687,20 +686,13 @@ $('#selLayout').onchange = e => { if (editing) commit(); pushUndo(); cur.layout 
 $('#selTheme').onchange = e => { if (editing) commit(); pushUndo(); cur.theme = e.target.value; render(); save(); };
 $('#selEdge').innerHTML = Object.entries(EDGES).map(([k, v]) => `<option value="${k}">선: ${v}</option>`).join('');
 $('#selEdge').onchange = e => { if (editing) commit(); pushUndo(); cur.edge = e.target.value; render(); save(); };
-/* 자동 선 단추: 누를 때마다 곡선 → 꺾은 선 → 곧은 선 → 끔 → 곡선 …
-   켠 채로 모양만 바꾸면 「선:」 칸과 같다(새 칸과 지금 가지 선 모양).
-   끄면 지금 보이는 가지 선은 「직접 그은 선」으로 바꿔 그대로 남기고, 이제부터 새 칸에는 선이 생기지 않는다.
+/* 자동 선 켬/끔: 끄면 지금 보이는 가지 선은 「직접 그은 선」으로 바꿔 그대로 남기고, 이제부터 새 칸에는 선이 생기지 않는다.
    다시 켜면 그렇게 바꿨던 선을 가지 선으로 되돌린다. */
-const AUTO_NEXT = { curve: 'elbow', elbow: 'straight', straight: 'off', off: 'curve' };
-function autoState() { return cur.lines === 'manual' ? 'off' : mapEdge(cur); }
 $('#bAuto').onclick = () => {
   if (!cur || cur.layout !== 'free') return;
   if (editing) commit();
-  const next = AUTO_NEXT[autoState()];
   pushUndo(); cur.links = liveLinks();
-  if (next !== 'off' && cur.lines !== 'manual') {
-    cur.edge = next; toast(`자동 선: ${EDGES[next]} · 새 칸에 ${EDGES[next]}이 저절로 생겨요`);
-  } else if (next === 'off') {
+  if (cur.lines !== 'manual') {
     const keepEdge = mapEdge(cur), byChild = {};
     walk(cur.root, n => (n.children || []).forEach(c => {
       const l = { id: 'k' + newId(), a: n.id, b: c.id, auto: 1, color: c.color || c._color };
@@ -718,7 +710,7 @@ $('#bAuto').onclick = () => {
     for (const l of cur.links) if (l.src && l.src.k === 'link' && back[l.src.id]) l.src = { k: 'tree', id: back[l.src.id].b, t: l.src.t };
     for (const l of Object.values(back)) { const f = findNode(cur.root, l.b); if (f && l.bends) f.n.bends = l.bends; }
     cur.links = cur.links.filter(l => !back[l.id]);
-    delete cur.lines; cur.edge = next; toast(`자동 선을 켰어요 (${EDGES[next]}) · 한 번 더 누르면 꺾은 선`);
+    delete cur.lines; toast('자동 선을 켰어요 · 새 칸을 더하면 선이 저절로 생겨요');
   }
   selLine = null; render(); save();
 };
